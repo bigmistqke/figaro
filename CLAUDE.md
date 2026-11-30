@@ -1,0 +1,86 @@
+# Snaptune
+
+An autotune plugin (VST3 + CLAP, nih-plug, no custom GUI) made to sound like
+The reference, an abandoned plugin whose VST no longer works for the user. They use
+Ableton, also Bitwig and Reaper. "Like the reference" is the bar for every sound
+decision, and is checked by measuring renders against the reference's, then by ear.
+
+## Layout
+
+- `crates/dsp`: all signal processing, no plugin code. `lib.rs` has
+  `Engine`, `Settings` (and its defaults) and `Mode` (`Grain`, PSOLA in
+  `shifter.rs`; `Vocoder`, harmonic resynthesis in `resynth.rs`).
+  `pitch.rs` is the YIN detector, `scale.rs` the note tracker,
+  `dynamics.rs`/`tone.rs` the chain after it. Tests: `crates/dsp/tests/engine.rs`.
+- `crates/plugin`: the nih-plug wrapper (parameters → `Settings`).
+- `crates/cli`: `snaptune in.wav out.wav [--mode … --key … …]`, which renders
+  a file through the engine; `--help` lists the flags. Its `examples/` are
+  the analysis tools (below).
+- `tools/auhost`: a small AU host that renders files through the reference.
+- `tools/listen.py`: a plain A/B page for a folder of WAVs.
+- `.whiteboard/`: pages for talking with the user about sound (below).
+
+## Build, test, install
+
+```sh
+cargo test --release -p snaptune-dsp       # write the output to a file; never filter it
+cargo xtask bundle-universal snaptune --release
+cp -R target/bundled/Snaptune.vst3 ~/Library/Audio/Plug-Ins/VST3/
+cp -R target/bundled/Snaptune.clap ~/Library/Audio/Plug-Ins/CLAP/
+```
+
+The universal bundle needs `lipo`, which the sandbox lacks: build it in a
+session started outside the sandbox, or give the user the command. Ableton
+keeps a loaded plugin in memory: after installing, the user must restart
+Ableton to hear the new build (a rescan is not enough).
+
+## Samples and the reference
+
+`/vendor` (the reference's plugin files) and `samples/{dry,snaptune,real}` are not
+in git: real vocals are the user's, and the reference is not ours to publish.
+
+- `samples/dry`: synthetic sung phrases, from `cargo run -p snaptune-cli
+  --example gen_samples`. `samples/reference`: those rendered by the reference, and
+  the reference's state (`default-state.plist`, and `ambient-dmajor-state.plist`
+  from the user's session, D major).
+- `samples/real/dry/take*.wav`: takes from the user's Ableton set
+  (`sources.txt` maps them to the original `.aif`), with renders beside
+  them. `samples/real/diag/`: one clip the user reported artifacts on, with
+  `listen/` holding numbered renders for A/B.
+- Rendering through the reference: `tools/auhost/auhost render
+  "vendor/reference/Components-Reference.component" in.wav out.wav state=<plist>`.
+  The reference is an Intel-only AU, so `auhost` is built for x86_64 (the command
+  is in `auhost.c`) and runs under Rosetta. Loading an AU fails inside the
+  sandbox (error -3000): the user runs it outside, or the session is
+  started outside.
+
+## Analysis tools
+
+All take time-aligned WAVs (`cargo run --release -p snaptune-cli --example <name> -- …`):
+
+| example | answers |
+| --- | --- |
+| `analyze` | levels, how snapped the pitch is, pitch classes, band balance; `--csv DIR` writes pitch tracks |
+| `timbre` | spectral envelope, harmonic profile, HNR per band, voiced vs unvoiced colour (JSON) |
+| `consonants` | whether consonants stay noise-like or turn tonal (flatness, peakiness 1–4 kHz) |
+| `moments` | per 10 ms, a band's level vs the dry take: finds short local artifacts that averages hide; `--band LO-HI`, `--from/--to` |
+
+Averages agreeing with the reference has more than once hidden an artifact the user
+heard at once: when they report one, find its moment (`moments`) before
+changing anything.
+
+## Talking about sound with the user
+
+The user listens; numbers don't settle what something sounds like. Put
+renders on a whiteboard page (`whiteboard new`, then a `:::wave` block with
+the WAVs, see `whiteboard docs wave`): the user plays them in sync,
+switches between them, and puts notes on stretches of time, which arrive
+through the Claude channel. Reply in the chat under each note. If notes
+don't arrive, `whiteboard status` shows what wasn't received.
+
+## Working agreements
+
+- Commit atomically: one commit per change, right after it is done and
+  tested. No attribution trailers.
+- The user's defaults: C major; settings they use live are in their
+  screenshots/state (D major, Amount 90 %, Consonants −0.5 dB, Output −0.3 dB).

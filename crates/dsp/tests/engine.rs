@@ -219,3 +219,27 @@ fn default_tone_chain_is_stable() {
     engine.process_block(&mut buf);
     assert!(buf.iter().all(|x| x.is_finite() && x.abs() <= 0.9));
 }
+
+#[test]
+fn lookahead_changes_latency_and_still_snaps() {
+    let input = synth((SR * 1.5) as usize, |_| 440.0 * 2f32.powf((57.3 - 69.0) / 12.0));
+    let mut engine = Engine::new(SR);
+    engine.set_settings(dry_settings());
+    let default_latency = engine.latency();
+
+    assert!(engine.set_lookahead_ms(0.0));
+    assert!(!engine.set_lookahead_ms(0.0), "unchanged value reports no change");
+    let low = engine.latency();
+    assert_eq!(default_latency - low, (SR * snaptune_dsp::DEFAULT_LOOKAHEAD_MS * 0.001) as usize);
+
+    for ms in [0.0, snaptune_dsp::MAX_LOOKAHEAD_MS] {
+        engine.set_lookahead_ms(ms);
+        let mut out = input.clone();
+        engine.process_block(&mut out);
+        let skip = engine.latency() + (SR * 0.3) as usize;
+        let p: Vec<f32> = track(&out[skip..]).into_iter().flatten().collect();
+        let mean = p.iter().sum::<f32>() / p.len() as f32;
+        assert!((mean - 57.0).abs() < 0.05, "lookahead {ms} ms: mean pitch {mean}");
+        engine.reset();
+    }
+}

@@ -17,6 +17,11 @@ use tone::HighShelf;
 
 pub const MIN_FREQ: f32 = 60.0;
 pub const MAX_FREQ: f32 = 1000.0;
+/// Matches the centre of the pitch detector's analysis window, so notes are
+/// in tune from their first moment (as in the reference). Costs ~15 ms latency.
+pub const DEFAULT_LOOKAHEAD_MS: f32 = 15.0;
+/// Upper bound for [`Engine::set_lookahead_ms`]; buffers are sized for it.
+pub const MAX_LOOKAHEAD_MS: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -108,6 +113,8 @@ pub struct Engine {
     /// Voicing decision per analysis hop, delayed to line up with the
     /// output (which is `latency` samples behind the analysis).
     voicing: Vec<bool>,
+    /// How much of `voicing` is in use for the current latency.
+    voicing_len: usize,
     voicing_pos: usize,
     /// Smoothed 0..1 voicing at the output, drives the "smooth" shelf.
     voiced_amount: f32,
@@ -117,13 +124,26 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_lookahead(sample_rate, DEFAULT_LOOKAHEAD_MS)
+    }
+
+    /// `lookahead_ms` delays synthesis so the pitch detector can look
+    /// ahead of the grain being written: more lookahead means notes are in
+    /// tune from their first moment, at the cost of extra latency.
+    pub fn with_lookahead(sample_rate: f32, lookahead_ms: f32) -> Self {
         let detector = PitchDetector::new(sample_rate, MIN_FREQ, MAX_FREQ);
-        let shifter = Shifter::new(sample_rate, detector.max_period());
+        let to_samples = |ms: f32| (sample_rate * ms.clamp(0.0, MAX_LOOKAHEAD_MS) * 0.001) as usize;
+        let shifter = Shifter::new(
+            sample_rate,
+            detector.max_period(),
+            to_samples(lookahead_ms),
+            to_samples(MAX_LOOKAHEAD_MS),
+        );
         // ~5 ms analysis hop.
         let hop = ((sample_rate * 0.005) as usize).max(1);
-        let latency = shifter.latency();
         let max_period = detector.max_period();
-        Self {
+        let max_latency = shifter.latency() - to_samples(lookahead_ms) + to_samples(MAX_LOOKAHEAD_MS);
+        let mut engine = Self {
             sample_rate,
             settings: Settings::default(),
             tracker: NoteTracker::new(),
@@ -138,16 +158,37 @@ impl Engine {
             status: Status::default(),
             // Each voicing decision describes the centre of the detector's
             // window (`max_period` samples back), so delay it by the rest.
-            voicing: vec![false; latency.saturating_sub(max_period) / hop + 1],
+            voicing: vec![false; max_latency.saturating_sub(max_period) / hop + 1],
+            voicing_len: 1,
             voicing_pos: 0,
             voiced_amount: 0.0,
             voiced_coef: (-1.0 / (sample_rate * 0.015)).exp(),
             output_gain: 1.0,
-        }
+        };
+        engine.update_voicing_len();
+        engine
     }
 
     pub fn latency(&self) -> usize {
         self.shifter.latency()
+    }
+
+    /// Change the synthesis lookahead (0..=[`MAX_LOOKAHEAD_MS`]). Returns
+    /// whether the latency changed, in which case the host must be told.
+    /// Clears internal buffers; does not allocate.
+    pub fn set_lookahead_ms(&mut self, ms: f32) -> bool {
+        let samples = (self.sample_rate * ms.clamp(0.0, MAX_LOOKAHEAD_MS) * 0.001) as usize;
+        if !self.shifter.set_lookahead(samples) {
+            return false;
+        }
+        self.reset();
+        true
+    }
+
+    fn update_voicing_len(&mut self) {
+        let delay = self.shifter.latency().saturating_sub(self.detector.max_period());
+        self.voicing_len = (delay / self.hop + 1).min(self.voicing.len());
+        self.voicing_pos = 0;
     }
 
     pub fn status(&self) -> Status {
@@ -170,6 +211,7 @@ impl Engine {
         self.hop_counter = 0;
         self.status = Status::default();
         self.voicing.fill(false);
+        self.update_voicing_len();
         self.voiced_amount = 0.0;
     }
 
@@ -183,7 +225,7 @@ impl Engine {
             .map(|(e, t)| (e.period, self.sample_rate / midi_to_freq(t)));
         self.shifter.set_pitch(periods);
         self.voicing[self.voicing_pos] = estimate.is_some();
-        self.voicing_pos = (self.voicing_pos + 1) % self.voicing.len();
+        self.voicing_pos = (self.voicing_pos + 1) % self.voicing_len;
         self.status = Status {
             detected_freq: estimate.map(|e| e.freq),
             target_note: self.tracker.current_note(),

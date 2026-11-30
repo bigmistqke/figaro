@@ -38,6 +38,7 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut positional = Vec::new();
     let mut settings = Settings::default();
+    let mut lookahead_ms: Option<f32> = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = |name: &str| {
@@ -62,11 +63,12 @@ fn run() -> Result<(), String> {
             "--gate" => settings.gate_db = num(value("--gate")?)?,
             "--smooth" => settings.smooth = num(value("--smooth")?)?,
             "--plain" => settings = settings.bypass_tone(),
+            "--lookahead" => lookahead_ms = Some(num(value("--lookahead")?)?),
             "--compress" => settings.compress = num(value("--compress")?)?,
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)]");
+                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),
@@ -90,7 +92,10 @@ fn run() -> Result<(), String> {
     let mono: Vec<f32> =
         samples.chunks(channels).map(|f| f.iter().sum::<f32>() / channels as f32).collect();
 
-    let mut engine = Engine::new(spec.sample_rate as f32);
+    let mut engine = match lookahead_ms {
+        Some(ms) => Engine::with_lookahead(spec.sample_rate as f32, ms),
+        None => Engine::new(spec.sample_rate as f32),
+    };
     engine.set_settings(settings);
     let latency = engine.latency();
     let mut buf = mono;

@@ -2,7 +2,7 @@
 //! show their generic parameter UI.
 
 use nih_plug::prelude::*;
-use snaptune_dsp::{Engine, Scale, Settings};
+use snaptune_dsp::{Engine, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -83,6 +83,11 @@ pub struct SnaptuneParams {
     pub output_gain: FloatParam,
     #[id = "limit"]
     pub limiter: BoolParam,
+    /// How far the pitch detector looks ahead. More = notes in tune from
+    /// their first moment; less = lower latency. Changing it changes the
+    /// plugin's latency, so it is not automatable.
+    #[id = "lookahead"]
+    pub lookahead: FloatParam,
 }
 
 fn percent(name: &'static str, default: f32) -> FloatParam {
@@ -126,6 +131,14 @@ impl Default for SnaptuneParams {
             .with_unit(" dB")
             .with_step_size(0.1),
             limiter: BoolParam::new("Limiter", true),
+            lookahead: FloatParam::new(
+                "Lookahead",
+                DEFAULT_LOOKAHEAD_MS,
+                FloatRange::Linear { min: 0.0, max: MAX_LOOKAHEAD_MS },
+            )
+            .with_unit(" ms")
+            .with_step_size(1.0)
+            .non_automatable(),
         }
     }
 }
@@ -195,7 +208,7 @@ impl Plugin for Snaptune {
         config: &BufferConfig,
         context: &mut impl InitContext<Self>,
     ) -> bool {
-        self.engine = Engine::new(config.sample_rate);
+        self.engine = Engine::with_lookahead(config.sample_rate, self.params.lookahead.value());
         context.set_latency_samples(self.engine.latency() as u32);
         true
     }
@@ -208,8 +221,11 @@ impl Plugin for Snaptune {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        if self.engine.set_lookahead_ms(self.params.lookahead.value()) {
+            context.set_latency_samples(self.engine.latency() as u32);
+        }
         let settings = self.settings();
         self.engine.set_settings(settings);
 

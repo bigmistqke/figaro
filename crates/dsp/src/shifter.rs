@@ -17,6 +17,12 @@ pub struct Shifter {
     /// Number of input samples received so far.
     n: i64,
     latency: usize,
+    /// Pulses are only placed this many samples behind the newest input,
+    /// so the pitch estimate in force describes the audio around the
+    /// pulse rather than audio that is already in the past.
+    lookahead: usize,
+    max_lookahead: usize,
+    base_latency: usize,
     max_period: f32,
 
     /// Centre of the next output pulse.
@@ -32,9 +38,13 @@ pub struct Shifter {
 }
 
 impl Shifter {
-    pub fn new(sample_rate: f32, max_period: usize) -> Self {
-        let latency = 2 * max_period + 8;
-        let size = (4 * latency).next_power_of_two();
+    /// Buffers are sized for `max_lookahead`, so the lookahead can later be
+    /// changed with [`Shifter::set_lookahead`] without allocating.
+    pub fn new(sample_rate: f32, max_period: usize, lookahead: usize, max_lookahead: usize) -> Self {
+        let base_latency = 2 * max_period + 8;
+        let lookahead = lookahead.min(max_lookahead);
+        let latency = base_latency + lookahead;
+        let size = (4 * (base_latency + max_lookahead)).next_power_of_two();
         let unvoiced_period = (sample_rate * 0.005).round();
         Self {
             mask: size - 1,
@@ -42,6 +52,9 @@ impl Shifter {
             output: vec![0.0; size],
             n: 0,
             latency,
+            lookahead,
+            max_lookahead,
+            base_latency,
             max_period: max_period as f32,
             pulse: 0.0,
             mark: 0.0,
@@ -54,6 +67,20 @@ impl Shifter {
 
     pub fn latency(&self) -> usize {
         self.latency
+    }
+
+    /// Change the lookahead (and so the latency). Clears the buffers, so it
+    /// causes a short dropout; meant for setup changes, not automation.
+    /// Returns whether anything changed.
+    pub fn set_lookahead(&mut self, lookahead: usize) -> bool {
+        let lookahead = lookahead.min(self.max_lookahead);
+        if lookahead == self.lookahead {
+            return false;
+        }
+        self.lookahead = lookahead;
+        self.latency = self.base_latency + lookahead;
+        self.reset();
+        true
     }
 
     pub fn reset(&mut self) {
@@ -160,7 +187,7 @@ impl Shifter {
     pub fn process(&mut self, x: f32) -> f32 {
         self.input[(self.n as usize) & self.mask] = x;
         self.n += 1;
-        let newest = (self.n - 1) as f64;
+        let newest = (self.n - 1 - self.lookahead as i64) as f64;
 
         loop {
             let p_in = self.period_in as f64;

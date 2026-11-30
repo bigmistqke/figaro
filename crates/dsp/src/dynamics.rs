@@ -1,6 +1,5 @@
-//! Post-processing dynamics: a one-knob compressor and a peak limiter.
-//! These are a first guess at the reference's "glued, loud" sound; tune them
-//! against reference renders.
+//! Post-processing dynamics: a compressor, a downward expander and a peak
+//! limiter.
 
 #[inline]
 fn db_to_lin(db: f32) -> f32 {
@@ -16,7 +15,31 @@ fn coef(sample_rate: f32, ms: f32) -> f32 {
     (-1.0 / (sample_rate * ms * 0.001)).exp()
 }
 
+/// How the compressor works: a gain computer with a 6 dB soft knee, its
+/// gain reduction smoothed by attack and release times.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompressorSettings {
+    /// Level above which the gain is reduced, in dBFS.
+    pub threshold_db: f32,
+    /// Input dB over the threshold per output dB; 1 is off.
+    pub ratio: f32,
+    pub attack_ms: f32,
+    pub release_ms: f32,
+    /// Gain after compression, in dB.
+    pub makeup_db: f32,
+}
+
+impl CompressorSettings {
+    /// The reference's mastering compressor, from its saved state: gentle and slow.
+    pub const REFERENCE: Self =
+        Self { threshold_db: -19.0, ratio: 1.5, attack_ms: 141.0, release_ms: 345.0, makeup_db: 2.0 };
+    pub const OFF: Self = Self { ratio: 1.0, makeup_db: 0.0, ..Self::REFERENCE };
+}
+
 pub struct Compressor {
+    sample_rate: f32,
+    /// The attack and release times the coefficients were made for.
+    times: (f32, f32),
     attack: f32,
     release: f32,
     /// Smoothed gain reduction in dB (>= 0).
@@ -25,26 +48,28 @@ pub struct Compressor {
 
 impl Compressor {
     pub fn new(sample_rate: f32) -> Self {
-        Self { attack: coef(sample_rate, 3.0), release: coef(sample_rate, 120.0), reduction: 0.0 }
+        Self { sample_rate, times: (0.0, 0.0), attack: 0.0, release: 0.0, reduction: 0.0 }
     }
 
     pub fn reset(&mut self) {
         self.reduction = 0.0;
     }
 
-    /// `amount` in 0..=1 sweeps threshold, ratio and make-up gain together.
     #[inline]
-    pub fn process(&mut self, x: f32, amount: f32) -> f32 {
-        if amount <= 0.0 {
+    pub fn process(&mut self, x: f32, s: &CompressorSettings) -> f32 {
+        let makeup = db_to_lin(s.makeup_db);
+        if s.ratio <= 1.0 {
             self.reduction = 0.0;
-            return x;
+            return x * makeup;
         }
-        let threshold = -6.0 - 24.0 * amount;
-        let ratio = 1.0 + 7.0 * amount;
+        if self.times != (s.attack_ms, s.release_ms) {
+            self.times = (s.attack_ms, s.release_ms);
+            self.attack = coef(self.sample_rate, s.attack_ms.max(0.01));
+            self.release = coef(self.sample_rate, s.release_ms.max(0.01));
+        }
         let knee = 6.0;
-        let slope = 1.0 - 1.0 / ratio;
-
-        let over = lin_to_db(x.abs()) - threshold;
+        let slope = 1.0 - 1.0 / s.ratio;
+        let over = lin_to_db(x.abs()) - s.threshold_db;
         let target = if over <= -knee / 2.0 {
             0.0
         } else if over >= knee / 2.0 {
@@ -54,9 +79,7 @@ impl Compressor {
         };
         let c = if target > self.reduction { self.attack } else { self.release };
         self.reduction = target + c * (self.reduction - target);
-
-        let makeup = -threshold * slope * 0.5;
-        x * db_to_lin(makeup - self.reduction)
+        x * makeup * db_to_lin(-self.reduction)
     }
 }
 
@@ -95,12 +118,11 @@ impl Expander {
 pub struct Limiter {
     release: f32,
     gain: f32,
-    ceiling: f32,
 }
 
 impl Limiter {
-    pub fn new(sample_rate: f32, ceiling_db: f32) -> Self {
-        Self { release: coef(sample_rate, 60.0), gain: 1.0, ceiling: db_to_lin(ceiling_db) }
+    pub fn new(sample_rate: f32) -> Self {
+        Self { release: coef(sample_rate, 60.0), gain: 1.0 }
     }
 
     pub fn reset(&mut self) {
@@ -108,9 +130,10 @@ impl Limiter {
     }
 
     #[inline]
-    pub fn process(&mut self, x: f32) -> f32 {
+    pub fn process(&mut self, x: f32, ceiling_db: f32) -> f32 {
         let a = x.abs();
-        let target = if a > self.ceiling { self.ceiling / a } else { 1.0 };
+        let ceiling = db_to_lin(ceiling_db);
+        let target = if a > ceiling { ceiling / a } else { 1.0 };
         if target < self.gain {
             self.gain = target;
         } else {

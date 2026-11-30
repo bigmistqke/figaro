@@ -23,6 +23,7 @@ pub enum Mode {
 }
 
 use dynamics::{Compressor, Expander, Limiter};
+pub use dynamics::CompressorSettings;
 use pitch::PitchDetector;
 use scale::{freq_to_midi, midi_to_freq, NoteTracker};
 use resynth::Resynth;
@@ -64,10 +65,12 @@ pub struct Settings {
     /// Gain in dB for unpitched sound (consonants, breaths) relative to
     /// sung notes. On real vocals the reference sits around +2 dB.
     pub consonants_db: f32,
-    /// 0..=1 compressor amount.
-    pub compress: f32,
+    pub compressor: CompressorSettings,
     pub output_gain_db: f32,
     pub limiter: bool,
+    /// The limiter's ceiling in dBFS. The reference lets peaks reach about +1 dBFS;
+    /// 0 keeps an export from clipping.
+    pub limiter_db: f32,
 }
 
 impl Settings {
@@ -87,13 +90,13 @@ impl Settings {
 
     /// Everything after the tuner switched off: plain pitch correction.
     pub fn bypass_tone(self) -> Self {
-        Self { gate_db: -120.0, smooth: 0.0, compress: 0.0, consonants_db: 0.0, output_gain_db: 0.0, limiter: false, ..self }
+        Self { gate_db: -120.0, smooth: 0.0, compressor: CompressorSettings::OFF, consonants_db: 0.0, output_gain_db: 0.0, limiter: false, ..self }
     }
 }
 
 impl Default for Settings {
-    /// Reference-like defaults: 90% snap, slightly darkened consonants, soft gate and light
-    /// compression.
+    /// Reference-like defaults: 90% snap, slightly darkened consonants, soft
+    /// gate, and the reference's own gentle, slow mastering compressor.
     fn default() -> Self {
         Self {
             mode: Mode::Grain,
@@ -109,9 +112,10 @@ impl Default for Settings {
             gate_db: -55.0,
             smooth: 0.2,
             consonants_db: 2.0,
-            compress: 0.1,
-            output_gain_db: 3.0,
+            compressor: CompressorSettings::REFERENCE,
+            output_gain_db: 1.0,
             limiter: true,
+            limiter_db: 0.0,
         }
     }
 }
@@ -184,7 +188,7 @@ impl Engine {
             compressor: Compressor::new(sample_rate),
             expander: Expander::new(sample_rate),
             shelf: HighShelf::new(sample_rate, 8000.0),
-            limiter: Limiter::new(sample_rate, -1.0),
+            limiter: Limiter::new(sample_rate),
             hop,
             hop_counter: 0,
             status: Status::default(),
@@ -308,10 +312,10 @@ impl Engine {
         // Quantise to 0.25 dB so coefficients are only recomputed on change.
         self.shelf.set_gain((shelf_db * 4.0).round() / 4.0);
         y = self.shelf.process(y);
-        y = self.compressor.process(y, s.compress);
+        y = self.compressor.process(y, &s.compressor);
         y *= self.output_gain;
         if s.limiter {
-            y = self.limiter.process(y);
+            y = self.limiter.process(y, s.limiter_db);
         }
         y
     }

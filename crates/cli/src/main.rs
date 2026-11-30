@@ -2,8 +2,10 @@
 //!
 //!   snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
-//!            [--mix 1] [--gate -55] [--smooth 0.2] [--consonants 2] [--compress 0.1]
-//!            [--gain 3] [--no-limiter] [--plain]
+//!            [--mix 1] [--gate -55] [--smooth 0.2] [--consonants 2]
+//!            [--comp-threshold -19] [--comp-ratio 1.5] [--comp-attack 141]
+//!            [--comp-release 345] [--comp-makeup 2]
+//!            [--gain 3] [--no-limiter] [--ceiling dBFS] [--plain]
 //!
 //! Options apply in order, so `--plain --smooth 0.5` turns the tone chain
 //! off except for the smoothing.
@@ -74,11 +76,16 @@ fn run() -> Result<(), String> {
             "--consonants" => settings.consonants_db = num(value("--consonants")?)?,
             "--plain" => settings = settings.bypass_tone(),
             "--lookahead" => lookahead_ms = Some(num(value("--lookahead")?)?),
-            "--compress" => settings.compress = num(value("--compress")?)?,
+            "--comp-threshold" => settings.compressor.threshold_db = num(value("--comp-threshold")?)?,
+            "--comp-ratio" => settings.compressor.ratio = num(value("--comp-ratio")?)?,
+            "--comp-attack" => settings.compressor.attack_ms = num(value("--comp-attack")?)?,
+            "--comp-release" => settings.compressor.release_ms = num(value("--comp-release")?)?,
+            "--comp-makeup" => settings.compressor.makeup_db = num(value("--comp-makeup")?)?,
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
+            "--ceiling" => settings.limiter_db = num(value("--ceiling")?)?,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

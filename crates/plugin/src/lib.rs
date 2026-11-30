@@ -2,7 +2,7 @@
 //! show their generic parameter UI.
 
 use nih_plug::prelude::*;
-use snaptune_dsp::{Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use snaptune_dsp::{CompressorSettings, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -98,12 +98,22 @@ pub struct SnaptuneParams {
     pub smooth: FloatParam,
     #[id = "consonants"]
     pub consonants: FloatParam,
-    #[id = "comp"]
-    pub compress: FloatParam,
+    #[id = "comp_thresh"]
+    pub comp_threshold: FloatParam,
+    #[id = "comp_ratio"]
+    pub comp_ratio: FloatParam,
+    #[id = "comp_attack"]
+    pub comp_attack: FloatParam,
+    #[id = "comp_release"]
+    pub comp_release: FloatParam,
+    #[id = "comp_makeup"]
+    pub comp_makeup: FloatParam,
     #[id = "out"]
     pub output_gain: FloatParam,
     #[id = "limit"]
     pub limiter: BoolParam,
+    #[id = "ceiling"]
+    pub ceiling: FloatParam,
     /// How far the pitch detector looks ahead. More = notes in tune from
     /// their first moment; less = lower latency. Changing it changes the
     /// plugin's latency, so it is not automatable.
@@ -152,15 +162,52 @@ impl Default for SnaptuneParams {
             )
             .with_unit(" dB")
             .with_step_size(0.5),
-            compress: percent("Compress", d.compress),
+            comp_threshold: FloatParam::new(
+                "Comp Threshold",
+                d.compressor.threshold_db,
+                FloatRange::Linear { min: -48.0, max: 0.0 },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.5),
+            comp_ratio: FloatParam::new(
+                "Comp Ratio",
+                d.compressor.ratio,
+                FloatRange::Skewed { min: 1.0, max: 20.0, factor: FloatRange::skew_factor(-2.0) },
+            )
+            .with_step_size(0.1)
+            .with_value_to_string(Arc::new(|v| if v <= 1.0 { "Off".into() } else { format!("{v:.1}:1") })),
+            comp_attack: FloatParam::new(
+                "Comp Attack",
+                d.compressor.attack_ms,
+                FloatRange::Skewed { min: 0.1, max: 500.0, factor: FloatRange::skew_factor(-2.0) },
+            )
+            .with_unit(" ms")
+            .with_step_size(0.1),
+            comp_release: FloatParam::new(
+                "Comp Release",
+                d.compressor.release_ms,
+                FloatRange::Skewed { min: 10.0, max: 2000.0, factor: FloatRange::skew_factor(-2.0) },
+            )
+            .with_unit(" ms")
+            .with_step_size(1.0),
+            comp_makeup: FloatParam::new(
+                "Comp Makeup",
+                d.compressor.makeup_db,
+                FloatRange::Linear { min: 0.0, max: 24.0 },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.1),
             output_gain: FloatParam::new(
                 "Output",
-                0.0,
+                d.output_gain_db,
                 FloatRange::Linear { min: -24.0, max: 12.0 },
             )
             .with_unit(" dB")
             .with_step_size(0.1),
             limiter: BoolParam::new("Limiter", true),
+            ceiling: FloatParam::new("Ceiling", d.limiter_db, FloatRange::Linear { min: -12.0, max: 3.0 })
+                .with_unit(" dB")
+                .with_step_size(0.1),
             lookahead: FloatParam::new(
                 "Lookahead",
                 DEFAULT_LOOKAHEAD_MS,
@@ -201,9 +248,16 @@ impl Snaptune {
             gate_db: if p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
             smooth: p.smooth.value(),
             consonants_db: p.consonants.value(),
-            compress: p.compress.value(),
+            compressor: CompressorSettings {
+                threshold_db: p.comp_threshold.value(),
+                ratio: p.comp_ratio.value(),
+                attack_ms: p.comp_attack.value(),
+                release_ms: p.comp_release.value(),
+                makeup_db: p.comp_makeup.value(),
+            },
             output_gain_db: p.output_gain.value(),
             limiter: p.limiter.value(),
+            limiter_db: p.ceiling.value(),
         }
     }
 }

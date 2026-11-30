@@ -42,6 +42,9 @@ pub struct Settings {
     pub gate_db: f32,
     /// 0..=1: high-shelf cut above ~3.5 kHz, up to -12 dB.
     pub smooth: f32,
+    /// Gain in dB for unpitched sound (consonants, breaths) relative to
+    /// sung notes. The reference sits around -5 dB.
+    pub consonants_db: f32,
     /// 0..=1 compressor amount.
     pub compress: f32,
     pub output_gain_db: f32,
@@ -64,7 +67,7 @@ impl Settings {
 
     /// Everything after the tuner switched off: plain pitch correction.
     pub fn bypass_tone(self) -> Self {
-        Self { gate_db: -120.0, smooth: 0.0, compress: 0.0, output_gain_db: 0.0, limiter: false, ..self }
+        Self { gate_db: -120.0, smooth: 0.0, compress: 0.0, consonants_db: 0.0, output_gain_db: 0.0, limiter: false, ..self }
     }
 }
 
@@ -83,7 +86,8 @@ impl Default for Settings {
             mix: 1.0,
             gate_db: -55.0,
             smooth: 0.8,
-            compress: 0.3,
+            consonants_db: -5.0,
+            compress: 0.1,
             output_gain_db: 3.0,
             limiter: true,
         }
@@ -245,12 +249,19 @@ impl Engine {
         let dry = self.shifter.delayed_dry();
         let s = self.settings;
         let mut y = dry + (wet - dry) * s.mix;
-        y = self.expander.process(y, s.gate_db, 2.0);
-        // Smooth only voiced sound, like the reference's harmonic resynthesis:
-        // consonants and breaths keep their top end. The oldest entry in
-        // the voicing ring is the hop that lines up with this output sample.
+
+        // The oldest entry in the voicing ring is the hop that lines up
+        // with this output sample.
         let voiced = self.voicing[self.voicing_pos] as u8 as f32;
         self.voiced_amount = voiced + self.voiced_coef * (self.voiced_amount - voiced);
+        let unvoiced_db = s.consonants_db * (1.0 - self.voiced_amount);
+        if unvoiced_db != 0.0 {
+            y *= 10f32.powf(unvoiced_db / 20.0);
+        }
+
+        y = self.expander.process(y, s.gate_db, 2.0);
+        // Smooth only voiced sound, like the reference's harmonic resynthesis:
+        // consonants and breaths keep their top end.
         let shelf_db = -12.0 * s.smooth * self.voiced_amount;
         // Quantise to 0.25 dB so coefficients are only recomputed on change.
         self.shelf.set_gain((shelf_db * 4.0).round() / 4.0);

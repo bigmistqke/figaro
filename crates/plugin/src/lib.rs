@@ -77,6 +77,8 @@ pub struct SnaptuneParams {
     pub gate: FloatParam,
     #[id = "smooth"]
     pub smooth: FloatParam,
+    #[id = "consonants"]
+    pub consonants: FloatParam,
     #[id = "comp"]
     pub compress: FloatParam,
     #[id = "out"]
@@ -122,6 +124,13 @@ impl Default for SnaptuneParams {
                     if v <= -100.0 { "Off".into() } else { format!("{v:.1}") }
                 })),
             smooth: percent("Smooth", d.smooth),
+            consonants: FloatParam::new(
+                "Consonants",
+                d.consonants_db,
+                FloatRange::Linear { min: -24.0, max: 6.0 },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.5),
             compress: percent("Compress", d.compress),
             output_gain: FloatParam::new(
                 "Output",
@@ -168,6 +177,7 @@ impl Snaptune {
             mix: p.mix.value(),
             gate_db: if p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
             smooth: p.smooth.value(),
+            consonants_db: p.consonants.value(),
             compress: p.compress.value(),
             output_gain_db: p.output_gain.value(),
             limiter: p.limiter.value(),

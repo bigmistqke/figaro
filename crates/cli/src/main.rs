@@ -2,7 +2,7 @@
 //!
 //!   snaptune <in.wav> <out.wav> [--key C#] [--scale minor] [--retune 0]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
-//!            [--mix 1] [--gate -50] [--smooth 0.8] [--compress 0.3]
+//!            [--mix 1] [--gate -55] [--smooth 0.8] [--consonants -5] [--compress 0.1]
 //!            [--gain 3] [--no-limiter] [--plain]
 //!
 //! Options apply in order, so `--plain --smooth 0.5` turns the tone chain
@@ -62,13 +62,14 @@ fn run() -> Result<(), String> {
             "--mix" => settings.mix = num(value("--mix")?)?,
             "--gate" => settings.gate_db = num(value("--gate")?)?,
             "--smooth" => settings.smooth = num(value("--smooth")?)?,
+            "--consonants" => settings.consonants_db = num(value("--consonants")?)?,
             "--plain" => settings = settings.bypass_tone(),
             "--lookahead" => lookahead_ms = Some(num(value("--lookahead")?)?),
             "--compress" => settings.compress = num(value("--compress")?)?,
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

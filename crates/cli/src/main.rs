@@ -1,6 +1,6 @@
 //! Offline renderer: run a WAV file through the Snaptune engine.
 //!
-//!   snaptune <in.wav> <out.wav> [--key C#] [--scale minor] [--retune 0]
+//!   snaptune <in.wav> <out.wav> [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
 //!            [--mix 1] [--gate -55] [--smooth 0.8] [--consonants -5] [--compress 0.1]
 //!            [--gain 3] [--no-limiter] [--plain]
@@ -55,6 +55,7 @@ fn run() -> Result<(), String> {
                 settings.scale = parse_scale(&v).ok_or(format!("unknown scale {v}"))?;
             }
             "--retune" => settings.retune_ms = num(value("--retune")?)?,
+            "--amount" => settings.amount = num(value("--amount")?)?,
             "--naturalness" => settings.naturalness = num(value("--naturalness")?)?,
             "--humanize" => settings.humanize = num(value("--humanize")?)?,
             "--flex" => settings.flex = num(value("--flex")?)?,
@@ -69,7 +70,7 @@ fn run() -> Result<(), String> {
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

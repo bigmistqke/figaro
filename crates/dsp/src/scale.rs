@@ -78,6 +78,10 @@ pub struct TuneParams {
     pub scale: Scale,
     /// Base correction time constant; 0 = instant robotic snap.
     pub retune_ms: f32,
+    /// 0..=1: share of the distance to the note that is corrected. 1 lands
+    /// exactly on the note; the reference uses 0.9, keeping a tenth of the
+    /// singer's deviation at every speed.
+    pub amount: f32,
     /// 0..=1: sustained notes are corrected progressively slower (up to
     /// +400 ms), so held notes keep their natural drift. Note onsets stay fast.
     pub humanize: f32,
@@ -91,7 +95,7 @@ pub struct TuneParams {
 
 impl Default for TuneParams {
     fn default() -> Self {
-        Self { key: 0, scale: Scale::Chromatic, retune_ms: 0.0, humanize: 0.0, flex: 0.0, vibrato: 0.0 }
+        Self { key: 0, scale: Scale::Chromatic, retune_ms: 0.0, amount: 1.0, humanize: 0.0, flex: 0.0, vibrato: 0.0 }
     }
 }
 
@@ -190,7 +194,7 @@ impl NoteTracker {
             1.0
         };
         let target = note as f32 + p.vibrato.clamp(0.0, 1.0) * (midi - slow);
-        let wanted = weight * (target - midi);
+        let wanted = p.amount.clamp(0.0, 1.0) * weight * (target - midi);
 
         let held = ((self.age - 0.12) / 0.25).clamp(0.0, 1.0);
         let retune_ms = p.retune_ms + p.humanize.clamp(0.0, 1.0) * 400.0 * held;

@@ -30,6 +30,8 @@ pub struct Settings {
     pub scale: Scale,
     /// 0 = instant robotic snap.
     pub retune_ms: f32,
+    /// 0..=1 share of the pitch error that is corrected (the reference: 0.9).
+    pub amount: f32,
     /// Naturalness macro, 0..=1: adds to humanize, flex and vibrato.
     pub naturalness: f32,
     pub humanize: f32,
@@ -59,6 +61,7 @@ impl Settings {
             key: self.key,
             scale: self.scale,
             retune_ms: self.retune_ms,
+            amount: self.amount,
             humanize: (self.humanize + n).min(1.0),
             flex: (self.flex + 0.5 * n).min(1.0),
             vibrato: (self.vibrato + n).min(1.0),
@@ -79,6 +82,7 @@ impl Default for Settings {
             key: 0,
             scale: Scale::Major,
             retune_ms: 0.0,
+            amount: 0.9,
             naturalness: 0.0,
             humanize: 0.0,
             flex: 0.0,

@@ -22,8 +22,10 @@ fn synth(len: usize, freq: impl Fn(f32) -> f32) -> Vec<f32> {
         .collect()
 }
 
+/// Plain, full-strength pitch correction: no tone chain, and every cent of
+/// error corrected, so tests can check for exact notes.
 fn dry_settings() -> Settings {
-    Settings::default().bypass_tone()
+    Settings { amount: 1.0, ..Settings::default().bypass_tone() }
 }
 
 /// Pitch (MIDI) of `input` after processing with `settings`, latency skipped.
@@ -242,4 +244,13 @@ fn lookahead_changes_latency_and_still_snaps() {
         assert!((mean - 57.0).abs() < 0.05, "lookahead {ms} ms: mean pitch {mean}");
         engine.reset();
     }
+}
+
+#[test]
+fn amount_keeps_a_share_of_the_deviation() {
+    // 40 cents sharp of A3: at 90% correction, 4 cents remain.
+    let input = synth((SR * 1.0) as usize, |_| 440.0 * 2f32.powf((57.4 - 69.0) / 12.0));
+    let p = tuned_track(&input, Settings { amount: 0.9, ..dry_settings() });
+    let mean = p.iter().sum::<f32>() / p.len() as f32;
+    assert!((mean - 57.04).abs() < 0.015, "mean pitch {mean}, expected 57.04");
 }

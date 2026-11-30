@@ -63,6 +63,8 @@ pub struct SnaptuneParams {
     pub scale: EnumParam<ScaleParam>,
     #[id = "retune"]
     pub retune_ms: FloatParam,
+    #[id = "amount"]
+    pub amount: FloatParam,
     #[id = "natural"]
     pub naturalness: FloatParam,
     #[id = "humanize"]
@@ -112,6 +114,7 @@ impl Default for SnaptuneParams {
             )
             .with_unit(" ms")
             .with_step_size(0.1),
+            amount: percent("Amount", d.amount),
             naturalness: percent("Naturalness", d.naturalness),
             humanize: percent("Humanize", d.humanize),
             flex: percent("Flex-Tune", d.flex),
@@ -170,6 +173,7 @@ impl Snaptune {
             key: p.key.value() as u8,
             scale: p.scale.value().into(),
             retune_ms: p.retune_ms.value(),
+            amount: p.amount.value(),
             naturalness: p.naturalness.value(),
             humanize: p.humanize.value(),
             flex: p.flex.value(),

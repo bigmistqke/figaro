@@ -122,6 +122,7 @@ impl Engine {
         // ~5 ms analysis hop.
         let hop = ((sample_rate * 0.005) as usize).max(1);
         let latency = shifter.latency();
+        let max_period = detector.max_period();
         Self {
             sample_rate,
             settings: Settings::default(),
@@ -135,7 +136,9 @@ impl Engine {
             hop,
             hop_counter: 0,
             status: Status::default(),
-            voicing: vec![false; latency / hop + 1],
+            // Each voicing decision describes the centre of the detector's
+            // window (`max_period` samples back), so delay it by the rest.
+            voicing: vec![false; latency.saturating_sub(max_period) / hop + 1],
             voicing_pos: 0,
             voiced_amount: 0.0,
             voiced_coef: (-1.0 / (sample_rate * 0.015)).exp(),

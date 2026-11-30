@@ -1,0 +1,221 @@
+use snaptune_dsp::pitch::PitchDetector;
+use snaptune_dsp::scale::freq_to_midi;
+use snaptune_dsp::{Engine, Scale, Settings, MAX_FREQ, MIN_FREQ};
+
+const SR: f32 = 48_000.0;
+
+/// Band-limited-ish sawtooth whose pitch follows `freq(t)`.
+fn synth(len: usize, freq: impl Fn(f32) -> f32) -> Vec<f32> {
+    let mut phase = 0.0f32;
+    (0..len)
+        .map(|i| {
+            let f = freq(i as f32 / SR);
+            phase = (phase + f / SR).fract();
+            let mut s = 0.0;
+            let mut k = 1;
+            while k as f32 * f < 8000.0 {
+                s += (2.0 * std::f32::consts::PI * k as f32 * phase).sin() / k as f32;
+                k += 1;
+            }
+            0.3 * s
+        })
+        .collect()
+}
+
+fn dry_settings() -> Settings {
+    Settings::default().bypass_tone()
+}
+
+/// Pitch (MIDI) of `input` after processing with `settings`, latency skipped.
+fn tuned_track(input: &[f32], settings: Settings) -> Vec<f32> {
+    let mut engine = Engine::new(SR);
+    engine.set_settings(settings);
+    let mut output = input.to_vec();
+    engine.process_block(&mut output);
+    let skip = engine.latency() + (SR * 0.3) as usize;
+    track(&output[skip..]).into_iter().flatten().collect()
+}
+
+fn spread_cents(p: &[f32]) -> f32 {
+    let mean = p.iter().sum::<f32>() / p.len() as f32;
+    (p.iter().map(|m| (m - mean).powi(2)).sum::<f32>() / p.len() as f32).sqrt() * 100.0
+}
+
+/// 30 cents sharp A3 with 40-cent, 5.5 Hz vibrato.
+fn vibrato_note() -> Vec<f32> {
+    synth((SR * 2.0) as usize, |t| {
+        440.0 * 2f32.powf((57.3 + 0.4 * (std::f32::consts::TAU * 5.5 * t).sin() - 69.0) / 12.0)
+    })
+}
+
+/// Detected pitch (MIDI) per 10 ms frame.
+fn track(signal: &[f32]) -> Vec<Option<f32>> {
+    let mut det = PitchDetector::new(SR, MIN_FREQ, MAX_FREQ);
+    let hop = (SR * 0.01) as usize;
+    let mut out = Vec::new();
+    for (i, &x) in signal.iter().enumerate() {
+        det.push(x);
+        if i % hop == hop - 1 {
+            out.push(det.analyze().map(|e| freq_to_midi(e.freq)));
+        }
+    }
+    out
+}
+
+#[test]
+fn hard_tune_snaps_glide_to_semitones() {
+    // Slow glide from A3 to E4 (seven semitones over 3 s).
+    let input = synth((SR * 3.0) as usize, |t| 220.0 * 2f32.powf(t * 7.0 / 3.0 / 12.0));
+    let mut engine = Engine::new(SR);
+    engine.set_settings(Settings { scale: Scale::Chromatic, retune_ms: 0.0, ..dry_settings() });
+    let mut output = input.clone();
+    engine.process_block(&mut output);
+
+    let skip = engine.latency() + (SR * 0.1) as usize;
+    let pitches: Vec<f32> = track(&output[skip..]).into_iter().flatten().collect();
+    assert!(pitches.len() > 200, "output mostly unvoiced: {} frames", pitches.len());
+
+    let on_note = pitches.iter().filter(|m| (*m - m.round()).abs() < 0.12).count();
+    let ratio = on_note as f32 / pitches.len() as f32;
+    // Frames straddling a note change are allowed to miss.
+    assert!(ratio > 0.85, "only {:.0}% of frames on a semitone", ratio * 100.0);
+
+    // The input itself is mostly *off* semitones, so this is a real change.
+    let input_pitches: Vec<f32> = track(&input).into_iter().flatten().collect();
+    let input_on = input_pitches.iter().filter(|m| (*m - m.round()).abs() < 0.12).count();
+    assert!((input_on as f32 / input_pitches.len() as f32) < 0.4);
+}
+
+#[test]
+fn snaps_into_key() {
+    // Steady C#4 (61) in C major must come out as C4 or D4, here 61.3 -> D4.
+    let input = synth((SR * 1.0) as usize, |_| 440.0 * 2f32.powf((61.3 - 69.0) / 12.0));
+    let mut engine = Engine::new(SR);
+    engine.set_settings(Settings { key: 0, scale: Scale::Major, ..dry_settings() });
+    let mut output = input.clone();
+    engine.process_block(&mut output);
+
+    let skip = engine.latency() + (SR * 0.1) as usize;
+    let pitches: Vec<f32> = track(&output[skip..]).into_iter().flatten().collect();
+    let mean = pitches.iter().sum::<f32>() / pitches.len() as f32;
+    assert!((mean - 62.0).abs() < 0.05, "mean output pitch {mean}");
+}
+
+#[test]
+fn in_tune_input_passes_nearly_unchanged() {
+    let input = synth((SR * 1.0) as usize, |_| 440.0);
+    let mut engine = Engine::new(SR);
+    engine.set_settings(dry_settings());
+    let mut output = input.clone();
+    engine.process_block(&mut output);
+
+    // PSOLA reads grains at a slowly drifting sub-period offset, which is
+    // inaudible but breaks a naive sample comparison. Compare per 50 ms
+    // block at the best lag within one period of the nominal latency.
+    let lat = engine.latency() as i64;
+    let period = (SR / 440.0).ceil() as i64;
+    let block = (SR * 0.05) as usize;
+    let mut worst = f64::INFINITY;
+    let mut start = lat as usize + (SR * 0.2) as usize;
+    while start + block < output.len() {
+        let best = (-period..=period)
+            .map(|off| {
+                let (mut err, mut energy) = (0.0f64, 0.0f64);
+                for i in start..start + block {
+                    let x = input[(i as i64 - lat + off) as usize] as f64;
+                    err += (output[i] as f64 - x).powi(2);
+                    energy += x * x;
+                }
+                10.0 * (energy / err).log10()
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        worst = worst.min(best);
+        start += block;
+    }
+    assert!(worst > 20.0, "worst block SNR {worst:.1} dB");
+}
+
+#[test]
+fn silence_stays_silent_and_finite() {
+    let mut engine = Engine::new(SR);
+    let mut buf = vec![0.0; 48_000];
+    engine.process_block(&mut buf);
+    assert!(buf.iter().all(|x| *x == 0.0));
+}
+
+#[test]
+fn noise_does_not_blow_up() {
+    let mut seed = 1u32;
+    let mut buf: Vec<f32> = (0..96_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as f32 / u32::MAX as f32 - 0.5) * 0.5
+        })
+        .collect();
+    let mut engine = Engine::new(SR);
+    engine.set_settings(dry_settings());
+    engine.process_block(&mut buf);
+    assert!(buf.iter().all(|x| x.is_finite() && x.abs() < 2.0));
+}
+
+#[test]
+fn vibrato_control_keeps_or_flattens_vibrato() {
+    let input = vibrato_note();
+    let flat = spread_cents(&tuned_track(&input, dry_settings()));
+    let kept = spread_cents(&tuned_track(&input, Settings { vibrato: 1.0, ..dry_settings() }));
+    assert!(flat < 5.0, "hard snap should flatten vibrato, spread {flat:.1}c");
+    assert!(kept > 15.0, "vibrato 1.0 should keep vibrato, spread {kept:.1}c");
+    // Kept vibrato is centred on the note, not on the sharp input.
+    let p = tuned_track(&input, Settings { vibrato: 1.0, ..dry_settings() });
+    let mean = p.iter().sum::<f32>() / p.len() as f32;
+    assert!((mean - 57.0).abs() < 0.08, "vibrato centre {mean}");
+}
+
+#[test]
+fn flex_lets_far_pitches_through() {
+    // 40 cents off: corrected at flex 0, left alone at flex 1.
+    let input = synth((SR * 1.0) as usize, |_| 440.0 * 2f32.powf((57.4 - 69.0) / 12.0));
+    let mean = |p: Vec<f32>| p.iter().sum::<f32>() / p.len() as f32;
+    let hard = mean(tuned_track(&input, dry_settings()));
+    let flex = mean(tuned_track(&input, Settings { flex: 1.0, ..dry_settings() }));
+    assert!((hard - 57.0).abs() < 0.05, "flex 0: {hard}");
+    assert!((flex - 57.4).abs() < 0.05, "flex 1: {flex}");
+}
+
+#[test]
+fn humanize_relaxes_sustained_notes() {
+    let input = vibrato_note();
+    let hard = spread_cents(&tuned_track(&input, dry_settings()));
+    let human = spread_cents(&tuned_track(&input, Settings { humanize: 1.0, ..dry_settings() }));
+    assert!(human > hard + 5.0, "humanize should let the held note move: {hard:.1}c -> {human:.1}c");
+}
+
+#[test]
+fn gate_pushes_down_quiet_noise() {
+    let mut seed = 7u32;
+    let noise: Vec<f32> = (0..48_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as f32 / u32::MAX as f32 - 0.5) * 0.002 // about -60 dBFS
+        })
+        .collect();
+    let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+    let run = |gate_db: f32| {
+        let mut e = Engine::new(SR);
+        e.set_settings(Settings { gate_db, ..dry_settings() });
+        let mut b = noise.clone();
+        e.process_block(&mut b);
+        rms(&b[24_000..])
+    };
+    let open = run(-120.0);
+    let gated = run(-40.0);
+    assert!(20.0 * (gated / open).log10() < -15.0, "gate only reduced {:.1} dB", 20.0 * (gated / open).log10());
+}
+
+#[test]
+fn default_tone_chain_is_stable() {
+    let mut buf = synth((SR * 2.0) as usize, |t| 220.0 + 50.0 * t);
+    let mut engine = Engine::new(SR);
+    engine.process_block(&mut buf);
+    assert!(buf.iter().all(|x| x.is_finite() && x.abs() <= 0.9));
+}

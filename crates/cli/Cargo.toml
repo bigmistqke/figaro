@@ -1,0 +1,13 @@
+[package]
+name = "snaptune-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "snaptune"
+path = "src/main.rs"
+
+[dependencies]
+snaptune-dsp = { path = "../dsp" }
+hound = "3"
+realfft = "3"

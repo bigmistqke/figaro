@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/dsp", "crates/plugin", "crates/cli", "xtask"]
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+# Tests do a lot of DSP; keep them fast.
+[profile.test]
+opt-level = 3

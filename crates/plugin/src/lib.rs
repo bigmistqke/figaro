@@ -1,0 +1,253 @@
+//! Thin nih-plug wrapper around `snaptune-dsp`. No custom editor yet: hosts
+//! show their generic parameter UI.
+
+use nih_plug::prelude::*;
+use snaptune_dsp::{Engine, Scale, Settings};
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Key {
+    C,
+    #[name = "C#"]
+    Cs,
+    D,
+    #[name = "D#"]
+    Ds,
+    E,
+    F,
+    #[name = "F#"]
+    Fs,
+    G,
+    #[name = "G#"]
+    Gs,
+    A,
+    #[name = "A#"]
+    As,
+    B,
+}
+
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum ScaleParam {
+    Chromatic,
+    Major,
+    Minor,
+    #[name = "Harmonic Minor"]
+    HarmonicMinor,
+    #[name = "Major Pentatonic"]
+    MajorPentatonic,
+    #[name = "Minor Pentatonic"]
+    MinorPentatonic,
+    Blues,
+}
+
+impl From<ScaleParam> for Scale {
+    fn from(s: ScaleParam) -> Self {
+        match s {
+            ScaleParam::Chromatic => Scale::Chromatic,
+            ScaleParam::Major => Scale::Major,
+            ScaleParam::Minor => Scale::Minor,
+            ScaleParam::HarmonicMinor => Scale::HarmonicMinor,
+            ScaleParam::MajorPentatonic => Scale::MajorPentatonic,
+            ScaleParam::MinorPentatonic => Scale::MinorPentatonic,
+            ScaleParam::Blues => Scale::Blues,
+        }
+    }
+}
+
+#[derive(Params)]
+pub struct SnaptuneParams {
+    #[id = "key"]
+    pub key: EnumParam<Key>,
+    #[id = "scale"]
+    pub scale: EnumParam<ScaleParam>,
+    #[id = "retune"]
+    pub retune_ms: FloatParam,
+    #[id = "natural"]
+    pub naturalness: FloatParam,
+    #[id = "humanize"]
+    pub humanize: FloatParam,
+    #[id = "flex"]
+    pub flex: FloatParam,
+    #[id = "vibrato"]
+    pub vibrato: FloatParam,
+    #[id = "mix"]
+    pub mix: FloatParam,
+    #[id = "gate"]
+    pub gate: FloatParam,
+    #[id = "smooth"]
+    pub smooth: FloatParam,
+    #[id = "comp"]
+    pub compress: FloatParam,
+    #[id = "reverb"]
+    pub reverb: FloatParam,
+    #[id = "room"]
+    pub room: FloatParam,
+    #[id = "out"]
+    pub output_gain: FloatParam,
+    #[id = "limit"]
+    pub limiter: BoolParam,
+}
+
+fn percent(name: &'static str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 1.0 })
+        .with_unit("%")
+        .with_value_to_string(formatters::v2s_f32_percentage(0))
+        .with_string_to_value(formatters::s2v_f32_percentage())
+}
+
+impl Default for SnaptuneParams {
+    fn default() -> Self {
+        let d = Settings::default();
+        Self {
+            key: EnumParam::new("Key", Key::C),
+            scale: EnumParam::new("Scale", ScaleParam::Chromatic),
+            retune_ms: FloatParam::new(
+                "Retune Speed",
+                0.0,
+                FloatRange::Skewed { min: 0.0, max: 400.0, factor: FloatRange::skew_factor(-2.0) },
+            )
+            .with_unit(" ms")
+            .with_step_size(0.1),
+            naturalness: percent("Naturalness", d.naturalness),
+            humanize: percent("Humanize", d.humanize),
+            flex: percent("Flex-Tune", d.flex),
+            vibrato: percent("Vibrato", d.vibrato),
+            mix: percent("Mix", d.mix),
+            gate: FloatParam::new("Gate", d.gate_db, FloatRange::Linear { min: -100.0, max: -20.0 })
+                .with_unit(" dB")
+                .with_step_size(0.5)
+                .with_value_to_string(Arc::new(|v| {
+                    if v <= -100.0 { "Off".into() } else { format!("{v:.1}") }
+                })),
+            smooth: percent("Smooth", d.smooth),
+            compress: percent("Compress", d.compress),
+            reverb: percent("Reverb", d.reverb),
+            room: percent("Room", d.room),
+            output_gain: FloatParam::new(
+                "Output",
+                0.0,
+                FloatRange::Linear { min: -24.0, max: 12.0 },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.1),
+            limiter: BoolParam::new("Limiter", true),
+        }
+    }
+}
+
+pub struct Snaptune {
+    params: Arc<SnaptuneParams>,
+    engine: Engine,
+}
+
+impl Default for Snaptune {
+    fn default() -> Self {
+        Self { params: Arc::new(SnaptuneParams::default()), engine: Engine::new(48_000.0) }
+    }
+}
+
+impl Snaptune {
+    fn settings(&self) -> Settings {
+        let p = &self.params;
+        Settings {
+            key: p.key.value() as u8,
+            scale: p.scale.value().into(),
+            retune_ms: p.retune_ms.value(),
+            naturalness: p.naturalness.value(),
+            humanize: p.humanize.value(),
+            flex: p.flex.value(),
+            vibrato: p.vibrato.value(),
+            mix: p.mix.value(),
+            gate_db: if p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
+            smooth: p.smooth.value(),
+            compress: p.compress.value(),
+            reverb: p.reverb.value(),
+            room: p.room.value(),
+            output_gain_db: p.output_gain.value(),
+            limiter: p.limiter.value(),
+        }
+    }
+}
+
+impl Plugin for Snaptune {
+    const NAME: &'static str = "Snaptune";
+    const VENDOR: &'static str = "bigmistqke";
+    const URL: &'static str = "";
+    const EMAIL: &'static str = "";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(2),
+            main_output_channels: NonZeroU32::new(2),
+            ..AudioIOLayout::const_default()
+        },
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(1),
+            main_output_channels: NonZeroU32::new(1),
+            ..AudioIOLayout::const_default()
+        },
+    ];
+
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn initialize(
+        &mut self,
+        _layout: &AudioIOLayout,
+        config: &BufferConfig,
+        context: &mut impl InitContext<Self>,
+    ) -> bool {
+        self.engine = Engine::new(config.sample_rate);
+        context.set_latency_samples(self.engine.latency() as u32);
+        true
+    }
+
+    fn reset(&mut self) {
+        self.engine.reset();
+    }
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer,
+        _aux: &mut AuxiliaryBuffers,
+        _context: &mut impl ProcessContext<Self>,
+    ) -> ProcessStatus {
+        let settings = self.settings();
+        self.engine.set_settings(settings);
+
+        // Vocals are mono: sum the input, process once, write to every channel.
+        for mut frame in buffer.iter_samples() {
+            let channels = frame.len() as f32;
+            let x = frame.iter_mut().map(|s| *s).sum::<f32>() / channels;
+            let y = self.engine.process_sample(x);
+            for s in frame.iter_mut() {
+                *s = y;
+            }
+        }
+        ProcessStatus::Normal
+    }
+}
+
+impl ClapPlugin for Snaptune {
+    const CLAP_ID: &'static str = "com.bigmistqke.snaptune";
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Hard-snap vocal pitch correction");
+    const CLAP_MANUAL_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] =
+        &[ClapFeature::AudioEffect, ClapFeature::PitchCorrection, ClapFeature::Mono, ClapFeature::Stereo];
+}
+
+impl Vst3Plugin for Snaptune {
+    const VST3_CLASS_ID: [u8; 16] = *b"SnaptuneVocalFx1";
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
+        &[Vst3SubCategory::Fx, Vst3SubCategory::PitchShift];
+}
+
+nih_export_clap!(Snaptune);
+nih_export_vst3!(Snaptune);

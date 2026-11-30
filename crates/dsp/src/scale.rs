@@ -1,0 +1,230 @@
+//! Musical scales, note quantisation and the retune-speed smoother.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Scale {
+    #[default]
+    Chromatic,
+    Major,
+    Minor,
+    HarmonicMinor,
+    MajorPentatonic,
+    MinorPentatonic,
+    Blues,
+}
+
+impl Scale {
+    /// Bit `i` set means the pitch class `key + i` is allowed.
+    pub fn mask(self) -> u16 {
+        let intervals: &[u8] = match self {
+            Scale::Chromatic => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            Scale::Major => &[0, 2, 4, 5, 7, 9, 11],
+            Scale::Minor => &[0, 2, 3, 5, 7, 8, 10],
+            Scale::HarmonicMinor => &[0, 2, 3, 5, 7, 8, 11],
+            Scale::MajorPentatonic => &[0, 2, 4, 7, 9],
+            Scale::MinorPentatonic => &[0, 3, 5, 7, 10],
+            Scale::Blues => &[0, 3, 5, 6, 7, 10],
+        };
+        intervals.iter().fold(0, |m, &i| m | (1 << i))
+    }
+}
+
+pub fn freq_to_midi(freq: f32) -> f32 {
+    69.0 + 12.0 * (freq / 440.0).log2()
+}
+
+pub fn midi_to_freq(midi: f32) -> f32 {
+    440.0 * 2f32.powf((midi - 69.0) / 12.0)
+}
+
+#[inline]
+fn allowed(note: i32, key: u8, mask: u16) -> bool {
+    mask & (1 << (note - key as i32).rem_euclid(12)) != 0
+}
+
+/// Nearest allowed note to `midi`. If `current` is still allowed, it is kept
+/// unless another note is closer by more than `hysteresis` semitones; this
+/// stops the output flickering between two notes when the singer sits right
+/// between them.
+pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteresis: f32) -> i32 {
+    let mask = scale.mask();
+    let centre = midi.round() as i32;
+    let mut best = centre;
+    let mut best_dist = f32::INFINITY;
+    for note in centre - 6..=centre + 6 {
+        if allowed(note, key, mask) {
+            let d = (midi - note as f32).abs();
+            if d < best_dist {
+                best_dist = d;
+                best = note;
+            }
+        }
+    }
+    match current {
+        Some(cur) if allowed(cur, key, mask) => {
+            if (midi - cur as f32).abs() - best_dist > hysteresis {
+                best
+            } else {
+                cur
+            }
+        }
+        _ => best,
+    }
+}
+
+/// How the tracker chooses and approaches the target pitch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TuneParams {
+    pub key: u8,
+    pub scale: Scale,
+    /// Base correction time constant; 0 = instant robotic snap.
+    pub retune_ms: f32,
+    /// 0..=1: sustained notes are corrected progressively slower (up to
+    /// +400 ms), so held notes keep their natural drift. Note onsets stay fast.
+    pub humanize: f32,
+    /// 0..=1: only correct when the singer is already near the note. At 0
+    /// everything is corrected; at 1 only pitches within ~5 cents are.
+    pub flex: f32,
+    /// 0..=1: how much of the singer's own vibrato is kept on top of the
+    /// corrected note (0 = flat, 1 = all of it).
+    pub vibrato: f32,
+}
+
+impl Default for TuneParams {
+    fn default() -> Self {
+        Self { key: 0, scale: Scale::Chromatic, retune_ms: 0.0, humanize: 0.0, flex: 0.0, vibrato: 0.0 }
+    }
+}
+
+/// Tracks the target note and applies retune speed and the naturalness
+/// controls.
+///
+/// The output pitch is `detected + smoothed(correction)`, where the
+/// correction pulls the pitch to `note + vibrato * (detected - slow)`;
+/// `slow` is the detected pitch with the vibrato filtered out. With every
+/// control at zero this is exactly the scale note: the hard, robotic snap.
+#[derive(Default)]
+pub struct NoteTracker {
+    note: Option<i32>,
+    correction: f32,
+    /// Two cascaded one-pole low-passes over the detected pitch (~2 Hz).
+    slow1: f32,
+    slow2: f32,
+    /// Seconds since the target note last changed.
+    age: f32,
+    /// A different note the pitch is heading to, and for how long.
+    pending: Option<(i32, f32)>,
+    pub hysteresis: f32,
+    /// A new note must persist this long before the output switches to it,
+    /// so vibrato peaks crossing the midpoint don't flip the note.
+    pub dwell: f32,
+}
+
+impl NoteTracker {
+    pub fn new() -> Self {
+        Self { hysteresis: 0.15, dwell: 0.06, ..Default::default() }
+    }
+
+    pub fn reset(&mut self) {
+        self.note = None;
+        self.correction = 0.0;
+        self.age = 0.0;
+        self.pending = None;
+    }
+
+    pub fn current_note(&self) -> Option<i32> {
+        self.note
+    }
+
+    /// `dt` is the time in seconds since the previous update. Returns the
+    /// target pitch as a (fractional) MIDI note, or `None` when unvoiced.
+    pub fn update(&mut self, detected_midi: Option<f32>, p: &TuneParams, dt: f32) -> Option<f32> {
+        let Some(midi) = detected_midi else {
+            self.reset();
+            return None;
+        };
+        let was_voiced = self.note.is_some();
+
+        let a = 1.0 - (-dt / 0.07).exp();
+        if was_voiced {
+            self.slow1 += (midi - self.slow1) * a;
+            self.slow2 += (self.slow1 - self.slow2) * a;
+        } else {
+            self.slow1 = midi;
+            self.slow2 = midi;
+        }
+        let slow = self.slow2;
+
+        let candidate = quantize(midi, p.key, p.scale, self.note, self.hysteresis);
+        let note = match self.note {
+            Some(cur) if cur != candidate && (midi - cur as f32).abs() <= 1.0 => {
+                let waited = match self.pending {
+                    Some((n, t)) if n == candidate => t + dt,
+                    _ => 0.0,
+                };
+                if waited >= self.dwell {
+                    self.pending = None;
+                    candidate
+                } else {
+                    self.pending = Some((candidate, waited));
+                    cur
+                }
+            }
+            _ => {
+                self.pending = None;
+                candidate
+            }
+        };
+        if self.note == Some(note) {
+            self.age += dt;
+        } else {
+            self.age = 0.0;
+        }
+        self.note = Some(note);
+
+        // Flex-tune: fade correction out as the (vibrato-free) pitch moves
+        // away from the note.
+        let weight = if p.flex > 0.0 {
+            let zone = 0.5 - 0.45 * p.flex.clamp(0.0, 1.0);
+            (1.0 - ((slow - note as f32).abs() - zone) / 0.15).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let target = note as f32 + p.vibrato.clamp(0.0, 1.0) * (midi - slow);
+        let wanted = weight * (target - midi);
+
+        let held = ((self.age - 0.12) / 0.25).clamp(0.0, 1.0);
+        let retune_ms = p.retune_ms + p.humanize.clamp(0.0, 1.0) * 400.0 * held;
+        if retune_ms <= 0.0 {
+            self.correction = wanted;
+        } else {
+            if !was_voiced {
+                self.correction = 0.0;
+            }
+            let alpha = 1.0 - (-dt / (retune_ms * 0.001)).exp();
+            self.correction += (wanted - self.correction) * alpha;
+        }
+        Some(midi + self.correction)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snaps_to_scale() {
+        // C major: C#4 (61.0) is not in scale; 61.2 is nearer D (62) than C (60).
+        assert_eq!(quantize(61.2, 0, Scale::Major, None, 0.0), 62);
+        assert_eq!(quantize(60.4, 0, Scale::Major, None, 0.0), 60);
+        // A minor = key 9.
+        // A minor (key 9): G#4 (68) is out of scale, A4 (69) is nearer than G4 (67).
+        assert_eq!(quantize(68.4, 9, Scale::Minor, None, 0.0), 69);
+    }
+
+    #[test]
+    fn hysteresis_holds_note() {
+        // 61 is only 0.1 st closer than the held 60: keep 60.
+        assert_eq!(quantize(60.55, 0, Scale::Chromatic, Some(60), 0.15), 60);
+        assert_eq!(quantize(60.7, 0, Scale::Chromatic, Some(60), 0.15), 61);
+    }
+}

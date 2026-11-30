@@ -1,0 +1,8 @@
+/target
+/vendor
+/tools/auhost/auhost
+
+# Regenerate with: cargo run --release -p snaptune-cli --example gen_samples
+# and the snaptune command-line renderer.
+/samples/dry
+/samples/snaptune

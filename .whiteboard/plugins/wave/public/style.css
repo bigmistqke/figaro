@@ -1,0 +1,48 @@
+/* The page styles buttons and text fields already; this only lays the player out, in its colours. */
+.wave-block {
+  --wave-fg: var(--accent);
+  --wave-muted: var(--muted);
+  --wave-head: var(--bad);
+  --wave-sel: var(--accent);
+  --wave-reader: var(--warn);
+  --wave-agent: var(--ok);
+  outline: none;
+  margin: var(--rhythm) 0;
+}
+.wave-block:focus-visible .wave-canvas { outline: 2px solid var(--accent); }
+.wave-tracks { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-bottom: var(--space-md); }
+.wave-track kbd { color: var(--muted); margin-right: var(--space-xs); }
+.wave-track.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.wave-track.on kbd { color: inherit; }
+.wave-canvas {
+  display: block; width: 100%; height: 160px; cursor: crosshair; touch-action: none;
+  border-radius: var(--radius-sm); background: var(--tint); border: var(--hairline) solid var(--border);
+}
+.wave-bar {
+  display: flex; align-items: center; gap: var(--space-xl); margin: var(--space-md) 0;
+  color: var(--muted); font-size: var(--ui-tiny); font-variant-numeric: tabular-nums; white-space: pre;
+}
+.wave-play { min-width: 6.5em; }
+.wave-notebar { display: grid; grid-template-columns: 1fr auto; gap: var(--space-sm); margin: var(--space-md) 0; }
+.wave-notebar[hidden] { display: none; }
+.wave-notebar-head { grid-column: 1 / -1; color: var(--muted); font-size: var(--ui-tiny); }
+.wave-note-text { width: 100%; box-sizing: border-box; resize: vertical; }
+.wave-notebar button { align-self: start; }
+.wave-notes { display: flex; flex-direction: column; gap: var(--space-xl); margin-top: var(--space-xl); }
+.wave-note { border-left: 3px solid var(--border); padding-left: var(--space-xl); }
+.wave-note-head {
+  padding: 0; border: none; background: none; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.wave-note-head:hover { color: var(--text); }
+.wave-num {
+  display: inline-block; min-width: 1.4em; margin-right: var(--space-sm); text-align: center;
+  border-radius: var(--radius-sm); color: var(--bg); font-weight: var(--weight-strong);
+}
+.wave-num.you { background: var(--wave-reader); }
+.wave-num.agent { background: var(--wave-agent); }
+.wave-note .wave-msg-text { margin: var(--space-xs) 0; }
+.wave-msg-text > :first-child { margin-top: 0; }
+.wave-msg-text > :last-child { margin-bottom: 0; }
+.wave-chat:empty { display: none; }
+.wave-help { color: var(--muted); font-size: var(--ui-tiny); margin-top: var(--space-xl); }

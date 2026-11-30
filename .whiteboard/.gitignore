@@ -1,0 +1,9 @@
+# pages are working documents; remove this line to keep them in git
+pages/
+# events from the pages (and which ones an agent received), and the running server's port and output
+events.ndjson
+server.json
+server.log
+server.lock
+# the secret for anything that runs code (a plugin like the terminal)
+token

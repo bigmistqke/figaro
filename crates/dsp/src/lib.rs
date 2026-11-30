@@ -73,7 +73,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             key: 0,
-            scale: Scale::Chromatic,
+            scale: Scale::Major,
             retune_ms: 0.0,
             naturalness: 0.0,
             humanize: 0.0,

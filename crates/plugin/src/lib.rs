@@ -101,7 +101,7 @@ impl Default for SnaptuneParams {
         let d = Settings::default();
         Self {
             key: EnumParam::new("Key", Key::C),
-            scale: EnumParam::new("Scale", ScaleParam::Chromatic),
+            scale: EnumParam::new("Scale", ScaleParam::Major),
             retune_ms: FloatParam::new(
                 "Retune Speed",
                 0.0,

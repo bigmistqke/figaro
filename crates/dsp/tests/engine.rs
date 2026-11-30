@@ -254,3 +254,33 @@ fn amount_keeps_a_share_of_the_deviation() {
     let mean = p.iter().sum::<f32>() / p.len() as f32;
     assert!((mean - 57.04).abs() < 0.015, "mean pitch {mean}, expected 57.04");
 }
+
+#[test]
+fn resynthesis_keeps_the_top_end() {
+    // An in-tune note with harmonics up to 16 kHz goes through the grain
+    // resynthesis unshifted; with grains read at fractional positions, the
+    // interpolation must not dull it. High-frequency energy is measured
+    // through the second difference, which strongly favours the top end.
+    let f = 440.0 * 2f32.powf((57.0 - 69.0) / 12.0);
+    let input: Vec<f32> = (0..SR as usize)
+        .map(|i| {
+            let t = i as f32 / SR;
+            (1..)
+                .take_while(|k| *k as f32 * f < 16_000.0)
+                .map(|k| (std::f32::consts::TAU * k as f32 * f * t).sin() / k as f32)
+                .sum::<f32>()
+                * 0.2
+        })
+        .collect();
+    let mut engine = Engine::new(SR);
+    engine.set_settings(dry_settings());
+    let mut out = input.clone();
+    engine.process_block(&mut out);
+    let skip = engine.latency() + (SR * 0.2) as usize;
+    let hf = |v: &[f32]| v.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).powi(2)).sum::<f32>() / v.len() as f32;
+    let rms = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32;
+    let tilt_in = hf(&input[skip..]) / rms(&input[skip..]);
+    let tilt_out = hf(&out[skip..]) / rms(&out[skip..]);
+    let loss_db = 10.0 * (tilt_out / tilt_in).log10();
+    assert!(loss_db > -0.3, "top end lost {loss_db:.2} dB relative to the whole signal");
+}

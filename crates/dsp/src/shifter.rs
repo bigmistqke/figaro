@@ -10,7 +10,33 @@
 //! Time is measured in input samples. The synthesised signal `y` is emitted
 //! `latency` samples late, which gives every grain time to be fully written.
 
+/// Interpolator length and resolution (fractional positions per sample).
+const TAPS: usize = 8;
+const PHASES: usize = 512;
+
+/// Lanczos (a = TAPS/2) weights for every fractional phase 0..=PHASES,
+/// each row normalised to sum to one so DC passes unchanged.
+fn interpolation_table() -> Vec<f32> {
+    let a = (TAPS / 2) as f64;
+    let sinc = |x: f64| if x.abs() < 1e-9 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+    let mut table = Vec::with_capacity((PHASES + 1) * TAPS);
+    for p in 0..=PHASES {
+        let frac = p as f64 / PHASES as f64;
+        // Tap k sits at offset (k - TAPS/2 + 1) from floor(pos).
+        let row: Vec<f64> = (0..TAPS)
+            .map(|k| {
+                let x = k as f64 - a + 1.0 - frac;
+                if x.abs() >= a { 0.0 } else { sinc(x) * sinc(x / a) }
+            })
+            .collect();
+        let sum: f64 = row.iter().sum();
+        table.extend(row.iter().map(|w| (w / sum) as f32));
+    }
+    table
+}
+
 pub struct Shifter {
+    interp: Vec<f32>,
     mask: usize,
     input: Vec<f32>,
     output: Vec<f32>,
@@ -47,6 +73,7 @@ impl Shifter {
         let size = (4 * (base_latency + max_lookahead)).next_power_of_two();
         let unvoiced_period = (sample_rate * 0.005).round();
         Self {
+            interp: interpolation_table(),
             mask: size - 1,
             input: vec![0.0; size],
             output: vec![0.0; size],
@@ -124,13 +151,20 @@ impl Shifter {
     }
 
     #[inline]
+    /// Input at a fractional position, by 8-tap windowed-sinc (Lanczos)
+    /// interpolation from a precomputed table. Simpler interpolators act as
+    /// low-pass filters: linear dulls the top end of every grain by about
+    /// 1.5 dB, cubic by about 0.5 dB.
     fn read_input(&self, pos: f64) -> f32 {
         let i = pos.floor();
-        let frac = (pos - i) as f32;
-        let i = i as i64;
-        let a = self.input[(i as usize) & self.mask];
-        let b = self.input[((i + 1) as usize) & self.mask];
-        a + (b - a) * frac
+        let phase = (((pos - i) * PHASES as f64).round() as usize).min(PHASES);
+        let base = i as i64 - (TAPS / 2) as i64 + 1;
+        let weights = &self.interp[phase * TAPS..(phase + 1) * TAPS];
+        let mut acc = 0.0;
+        for (k, w) in weights.iter().enumerate() {
+            acc += w * self.input[((base + k as i64) as usize) & self.mask];
+        }
+        acc
     }
 
     /// Position of the largest input sample within `centre ± half`.
@@ -191,9 +225,9 @@ impl Shifter {
 
         loop {
             let p_in = self.period_in as f64;
-            // The grain needs input up to mark + p_in (+1 for interpolation),
-            // and mark <= pulse.
-            if self.pulse + p_in + 1.0 > newest {
+            // The grain needs input up to mark + p_in (+TAPS/2 for the
+            // interpolator), and mark <= pulse.
+            if self.pulse + p_in + (TAPS / 2) as f64 > newest {
                 break;
             }
 

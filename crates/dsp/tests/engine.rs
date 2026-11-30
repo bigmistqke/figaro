@@ -284,3 +284,62 @@ fn resynthesis_keeps_the_top_end() {
     let loss_db = 10.0 * (tilt_out / tilt_in).log10();
     assert!(loss_db > -0.3, "top end lost {loss_db:.2} dB relative to the whole signal");
 }
+
+fn vocoder_settings() -> Settings {
+    Settings { mode: snaptune_dsp::Mode::Vocoder, ..dry_settings() }
+}
+
+#[test]
+fn vocoder_snaps_glide_to_semitones() {
+    let input = synth((SR * 3.0) as usize, |t| 220.0 * 2f32.powf(t * 7.0 / 3.0 / 12.0));
+    let p = tuned_track(&input, Settings { scale: Scale::Chromatic, ..vocoder_settings() });
+    assert!(p.len() > 200, "output mostly unvoiced: {} frames", p.len());
+    let on = p.iter().filter(|m| (*m - m.round()).abs() < 0.12).count() as f32 / p.len() as f32;
+    assert!(on > 0.85, "only {:.0}% of frames on a semitone", on * 100.0);
+}
+
+#[test]
+fn vocoder_snaps_into_key() {
+    let input = synth((SR * 1.0) as usize, |_| 440.0 * 2f32.powf((61.3 - 69.0) / 12.0));
+    let p = tuned_track(&input, Settings { key: 0, scale: Scale::Major, ..vocoder_settings() });
+    let mean = p.iter().sum::<f32>() / p.len() as f32;
+    assert!((mean - 62.0).abs() < 0.05, "mean output pitch {mean}");
+}
+
+#[test]
+fn vocoder_keeps_level_and_spectrum_of_in_tune_note() {
+    // Rich in-tune note: level within 1 dB, and the band below the
+    // crossover (rebuilt) and above it (passed through) both preserved.
+    let input = synth((SR * 1.5) as usize, |_| 220.0);
+    let mut engine = Engine::new(SR);
+    engine.set_settings(vocoder_settings());
+    let mut out = input.clone();
+    engine.process_block(&mut out);
+    let lat = engine.latency();
+    let a = lat + (SR * 0.3) as usize;
+    let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+    let level = 20.0 * (rms(&out[a..]) / rms(&input[a - lat..input.len() - lat])).log10();
+    assert!(level.abs() < 1.0, "level changed by {level:.2} dB");
+    let hf = |v: &[f32]| v.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).powi(2)).sum::<f32>() / v.len() as f32;
+    let tilt = 10.0 * ((hf(&out[a..]) / rms(&out[a..]).powi(2)) / (hf(&input[a - lat..input.len() - lat]) / rms(&input[a - lat..input.len() - lat]).powi(2))).log10();
+    assert!(tilt.abs() < 1.5, "spectral tilt changed by {tilt:.2} dB");
+}
+
+#[test]
+fn vocoder_is_silent_on_silence_and_stable_on_noise() {
+    let mut engine = Engine::new(SR);
+    engine.set_settings(vocoder_settings());
+    let mut silent = vec![0.0; 48_000];
+    engine.process_block(&mut silent);
+    assert!(silent.iter().all(|x| *x == 0.0));
+
+    let mut seed = 3u32;
+    let mut noise: Vec<f32> = (0..96_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as f32 / u32::MAX as f32 - 0.5) * 0.5
+        })
+        .collect();
+    engine.process_block(&mut noise);
+    assert!(noise.iter().all(|x| x.is_finite() && x.abs() < 2.0));
+}

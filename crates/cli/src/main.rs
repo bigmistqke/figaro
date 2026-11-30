@@ -1,6 +1,6 @@
 //! Offline renderer: run a WAV file through the Snaptune engine.
 //!
-//!   snaptune <in.wav> <out.wav> [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
+//!   snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
 //!            [--mix 1] [--gate -55] [--smooth 0.2] [--consonants 2] [--compress 0.1]
 //!            [--gain 3] [--no-limiter] [--plain]
@@ -11,7 +11,7 @@
 //! Multi-channel input is summed to mono; output is mono, 32-bit float,
 //! with the engine latency removed so it lines up with the input.
 
-use snaptune_dsp::{Engine, Scale, Settings};
+use snaptune_dsp::{Engine, Mode, Scale, Settings};
 use std::process::ExitCode;
 
 fn parse_key(s: &str) -> Option<u8> {
@@ -54,6 +54,14 @@ fn run() -> Result<(), String> {
                 let v = value("--scale")?;
                 settings.scale = parse_scale(&v).ok_or(format!("unknown scale {v}"))?;
             }
+            "--mode" => {
+                let v = value("--mode")?;
+                settings.mode = match v.to_lowercase().as_str() {
+                    "grain" => Mode::Grain,
+                    "vocoder" => Mode::Vocoder,
+                    _ => return Err(format!("unknown mode {v} (grain or vocoder)")),
+                };
+            }
             "--retune" => settings.retune_ms = num(value("--retune")?)?,
             "--amount" => settings.amount = num(value("--amount")?)?,
             "--naturalness" => settings.naturalness = num(value("--naturalness")?)?,
@@ -70,7 +78,7 @@ fn run() -> Result<(), String> {
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--compress 0..1] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

@@ -3,15 +3,29 @@
 
 pub mod dynamics;
 pub mod pitch;
+pub mod resynth;
 pub mod scale;
 pub mod shifter;
 pub mod tone;
 
 pub use scale::{Scale, TuneParams};
 
+/// How the voice is moved to the target pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Pitch-synchronous grains cut from the real voice (PSOLA): natural,
+    /// keeps the breath and texture of the recording.
+    #[default]
+    Grain,
+    /// Harmonic resynthesis below 4 kHz, like the reference: steady, clean
+    /// harmonics with the original top end on top.
+    Vocoder,
+}
+
 use dynamics::{Compressor, Expander, Limiter};
 use pitch::PitchDetector;
 use scale::{freq_to_midi, midi_to_freq, NoteTracker};
+use resynth::Resynth;
 use shifter::Shifter;
 use tone::HighShelf;
 
@@ -25,6 +39,7 @@ pub const MAX_LOOKAHEAD_MS: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
+    pub mode: Mode,
     /// Pitch class of the key, 0 = C ... 11 = B.
     pub key: u8,
     pub scale: Scale,
@@ -81,6 +96,7 @@ impl Default for Settings {
     /// compression.
     fn default() -> Self {
         Self {
+            mode: Mode::Grain,
             key: 0,
             scale: Scale::Major,
             retune_ms: 0.0,
@@ -113,6 +129,9 @@ pub struct Engine {
     detector: PitchDetector,
     tracker: NoteTracker,
     shifter: Shifter,
+    resynth: Resynth,
+    /// Input samples received so far.
+    samples: i64,
     compressor: Compressor,
     expander: Expander,
     shelf: HighShelf,
@@ -153,7 +172,10 @@ impl Engine {
         let hop = ((sample_rate * 0.005) as usize).max(1);
         let max_period = detector.max_period();
         let max_latency = shifter.latency() - to_samples(lookahead_ms) + to_samples(MAX_LOOKAHEAD_MS);
+        let resynth = Resynth::new(sample_rate, shifter.latency(), max_latency);
         let mut engine = Self {
+            resynth,
+            samples: 0,
             sample_rate,
             settings: Settings::default(),
             tracker: NoteTracker::new(),
@@ -191,6 +213,7 @@ impl Engine {
         if !self.shifter.set_lookahead(samples) {
             return false;
         }
+        self.resynth.set_latency(self.shifter.latency());
         self.reset();
         true
     }
@@ -206,7 +229,12 @@ impl Engine {
     }
 
     pub fn set_settings(&mut self, settings: Settings) {
+        let mode_changed = settings.mode != self.settings.mode;
         self.settings = settings;
+        if mode_changed {
+            // The inactive mode's buffers are stale: start both afresh.
+            self.reset();
+        }
         self.output_gain = 10f32.powf(settings.output_gain_db / 20.0);
     }
 
@@ -214,6 +242,8 @@ impl Engine {
         self.detector.reset();
         self.tracker.reset();
         self.shifter.reset();
+        self.resynth.reset();
+        self.samples = 0;
         self.compressor.reset();
         self.expander.reset();
         self.shelf.reset();
@@ -234,6 +264,9 @@ impl Engine {
             .zip(target)
             .map(|(e, t)| (e.period, self.sample_rate / midi_to_freq(t)));
         self.shifter.set_pitch(periods);
+        // The estimate describes the centre of the detector's window.
+        let centre = self.samples - 1 - self.detector.max_period() as i64;
+        self.resynth.push_pitch(centre, estimate.zip(target).map(|(e, t)| (e.freq, midi_to_freq(t))));
         self.voicing[self.voicing_pos] = estimate.is_some();
         self.voicing_pos = (self.voicing_pos + 1) % self.voicing_len;
         self.status = Status {
@@ -245,14 +278,17 @@ impl Engine {
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
         self.detector.push(x);
+        self.samples += 1;
         self.hop_counter += 1;
         if self.hop_counter >= self.hop {
             self.hop_counter = 0;
             self.analyse();
         }
 
-        let wet = self.shifter.process(x);
-        let dry = self.shifter.delayed_dry();
+        let (wet, dry) = match self.settings.mode {
+            Mode::Grain => (self.shifter.process(x), self.shifter.delayed_dry()),
+            Mode::Vocoder => (self.resynth.process(x), self.resynth.delayed_dry()),
+        };
         let s = self.settings;
         let mut y = dry + (wet - dry) * s.mix;
 

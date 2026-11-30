@@ -2,7 +2,7 @@
 //! show their generic parameter UI.
 
 use nih_plug::prelude::*;
-use snaptune_dsp::{Engine, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use snaptune_dsp::{Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -55,8 +55,25 @@ impl From<ScaleParam> for Scale {
     }
 }
 
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum ModeParam {
+    Grain,
+    Vocoder,
+}
+
+impl From<ModeParam> for Mode {
+    fn from(m: ModeParam) -> Self {
+        match m {
+            ModeParam::Grain => Mode::Grain,
+            ModeParam::Vocoder => Mode::Vocoder,
+        }
+    }
+}
+
 #[derive(Params)]
 pub struct SnaptuneParams {
+    #[id = "mode"]
+    pub mode: EnumParam<ModeParam>,
     #[id = "key"]
     pub key: EnumParam<Key>,
     #[id = "scale"]
@@ -105,6 +122,7 @@ impl Default for SnaptuneParams {
     fn default() -> Self {
         let d = Settings::default();
         Self {
+            mode: EnumParam::new("Mode", ModeParam::Grain),
             key: EnumParam::new("Key", Key::C),
             scale: EnumParam::new("Scale", ScaleParam::Major),
             retune_ms: FloatParam::new(
@@ -170,6 +188,7 @@ impl Snaptune {
     fn settings(&self) -> Settings {
         let p = &self.params;
         Settings {
+            mode: p.mode.value().into(),
             key: p.key.value() as u8,
             scale: p.scale.value().into(),
             retune_ms: p.retune_ms.value(),

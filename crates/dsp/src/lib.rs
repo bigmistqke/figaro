@@ -13,7 +13,7 @@ use dynamics::{Compressor, Expander, Limiter};
 use pitch::PitchDetector;
 use scale::{freq_to_midi, midi_to_freq, NoteTracker};
 use shifter::Shifter;
-use tone::{HighShelf, Reverb};
+use tone::HighShelf;
 
 pub const MIN_FREQ: f32 = 60.0;
 pub const MAX_FREQ: f32 = 1000.0;
@@ -39,10 +39,6 @@ pub struct Settings {
     pub smooth: f32,
     /// 0..=1 compressor amount.
     pub compress: f32,
-    /// 0..=1 reverb send.
-    pub reverb: f32,
-    /// 0..=1 reverb room size.
-    pub room: f32,
     pub output_gain_db: f32,
     pub limiter: bool,
 }
@@ -63,13 +59,13 @@ impl Settings {
 
     /// Everything after the tuner switched off: plain pitch correction.
     pub fn bypass_tone(self) -> Self {
-        Self { gate_db: -120.0, smooth: 0.0, compress: 0.0, reverb: 0.0, output_gain_db: 0.0, limiter: false, ..self }
+        Self { gate_db: -120.0, smooth: 0.0, compress: 0.0, output_gain_db: 0.0, limiter: false, ..self }
     }
 }
 
 impl Default for Settings {
-    /// Reference-like defaults: hard snap, smoothed top end, soft gate, light
-    /// compression and a touch of room.
+    /// Reference-like defaults: hard snap, smoothed top end, soft gate and light
+    /// compression.
     fn default() -> Self {
         Self {
             key: 0,
@@ -83,8 +79,6 @@ impl Default for Settings {
             gate_db: -55.0,
             smooth: 0.8,
             compress: 0.3,
-            reverb: 0.05,
-            room: 0.62,
             output_gain_db: 3.0,
             limiter: true,
         }
@@ -107,7 +101,6 @@ pub struct Engine {
     compressor: Compressor,
     expander: Expander,
     shelf: HighShelf,
-    reverb: Reverb,
     limiter: Limiter,
     hop: usize,
     hop_counter: usize,
@@ -138,7 +131,6 @@ impl Engine {
             compressor: Compressor::new(sample_rate),
             expander: Expander::new(sample_rate),
             shelf: HighShelf::new(sample_rate, 3500.0),
-            reverb: Reverb::new(sample_rate),
             limiter: Limiter::new(sample_rate, -1.0),
             hop,
             hop_counter: 0,
@@ -171,7 +163,6 @@ impl Engine {
         self.compressor.reset();
         self.expander.reset();
         self.shelf.reset();
-        self.reverb.reset();
         self.limiter.reset();
         self.hop_counter = 0;
         self.status = Status::default();
@@ -220,9 +211,6 @@ impl Engine {
         self.shelf.set_gain((shelf_db * 4.0).round() / 4.0);
         y = self.shelf.process(y);
         y = self.compressor.process(y, s.compress);
-        if s.reverb > 0.0 {
-            y += s.reverb * self.reverb.process(y, s.room, 0.8);
-        }
         y *= self.output_gain;
         if s.limiter {
             y = self.limiter.process(y);

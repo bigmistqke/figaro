@@ -79,10 +79,6 @@ pub struct SnaptuneParams {
     pub smooth: FloatParam,
     #[id = "comp"]
     pub compress: FloatParam,
-    #[id = "reverb"]
-    pub reverb: FloatParam,
-    #[id = "room"]
-    pub room: FloatParam,
     #[id = "out"]
     pub output_gain: FloatParam,
     #[id = "limit"]
@@ -122,8 +118,6 @@ impl Default for SnaptuneParams {
                 })),
             smooth: percent("Smooth", d.smooth),
             compress: percent("Compress", d.compress),
-            reverb: percent("Reverb", d.reverb),
-            room: percent("Room", d.room),
             output_gain: FloatParam::new(
                 "Output",
                 0.0,
@@ -162,8 +156,6 @@ impl Snaptune {
             gate_db: if p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
             smooth: p.smooth.value(),
             compress: p.compress.value(),
-            reverb: p.reverb.value(),
-            room: p.room.value(),
             output_gain_db: p.output_gain.value(),
             limiter: p.limiter.value(),
         }

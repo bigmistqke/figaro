@@ -45,7 +45,7 @@ pub struct Settings {
     /// 0..=1: high-shelf cut above ~3.5 kHz, up to -12 dB.
     pub smooth: f32,
     /// Gain in dB for unpitched sound (consonants, breaths) relative to
-    /// sung notes. The reference sits around -5 dB.
+    /// sung notes. On real vocals the reference sits around +2 dB.
     pub consonants_db: f32,
     /// 0..=1 compressor amount.
     pub compress: f32,
@@ -89,8 +89,8 @@ impl Default for Settings {
             vibrato: 0.0,
             mix: 1.0,
             gate_db: -55.0,
-            smooth: 0.8,
-            consonants_db: -5.0,
+            smooth: 0.35,
+            consonants_db: 2.0,
             compress: 0.1,
             output_gain_db: 3.0,
             limiter: true,

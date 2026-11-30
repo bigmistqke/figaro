@@ -2,7 +2,7 @@
 //!
 //!   snaptune <in.wav> <out.wav> [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
-//!            [--mix 1] [--gate -55] [--smooth 0.8] [--consonants -5] [--compress 0.1]
+//!            [--mix 1] [--gate -55] [--smooth 0.35] [--consonants 2] [--compress 0.1]
 //!            [--gain 3] [--no-limiter] [--plain]
 //!
 //! Options apply in order, so `--plain --smooth 0.5` turns the tone chain

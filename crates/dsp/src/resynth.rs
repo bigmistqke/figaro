@@ -15,9 +15,7 @@
 //! air, as the reference's does. The two halves are power complementary: a
 //! fourth-order Butterworth high-pass on the original, and the matching
 //! low-pass magnitude applied to the rebuilt harmonics. Unpitched sound
-//! passes through dry, with a short crossfade; dropouts of the pitch
-//! detector shorter than 30 ms are bridged with the nearest pitched frame,
-//! so breathy notes do not keep falling back to the dry signal.
+//! passes through dry, with a short crossfade.
 //!
 //! Between frames, each harmonic's level and phase are interpolated
 //! separately (the phase the shorter way round): interpolating complex
@@ -126,9 +124,6 @@ pub struct Resynth {
     highpass: [Biquad; 2],
     voiced_amount: f32,
     voiced_coef: f32,
-
-    /// Longest detector dropout (ms) bridged with the nearest pitched point.
-    bridge_ms: f32,
 }
 
 impl Resynth {
@@ -170,7 +165,6 @@ impl Resynth {
             highpass,
             voiced_amount: 0.0,
             voiced_coef: (-1.0 / (sample_rate * 0.005)).exp(),
-            bridge_ms: 30.0,
         }
     }
 
@@ -225,25 +219,7 @@ impl Resynth {
             }
         }
         // Points are about 5 ms apart; further away means no information.
-        let best = best.filter(|p| (p.time - t).abs() < (self.sample_rate * 0.012) as i64)?;
-        if best.f_in > 0.0 {
-            return Some(best);
-        }
-        // The detector briefly loses breathy notes. Bridge short gaps with
-        // the nearest pitched point instead of falling back to the dry,
-        // breathy signal for a few milliseconds.
-        let bridge = (self.sample_rate * self.bridge_ms * 0.001) as i64;
-        let mut nearest: Option<PitchPoint> = None;
-        for k in 1..=HISTORY {
-            let p = self.history[(self.history_pos + HISTORY - k) % HISTORY];
-            if p.time < t - bridge {
-                break;
-            }
-            if p.f_in > 0.0 && (p.time - t).abs() <= bridge && nearest.map_or(true, |b| (p.time - t).abs() < (b.time - t).abs()) {
-                nearest = Some(p);
-            }
-        }
-        Some(nearest.unwrap_or(best))
+        best.filter(|p| (p.time - t).abs() < (self.sample_rate * 0.012) as i64)
     }
 
     /// Input sample delayed by the latency, for dry/wet mixing.
@@ -266,6 +242,7 @@ impl Resynth {
         let max_window = (2 * self.latency.saturating_sub(self.hop + 16)).min(self.fft_len);
         let window = ((4.0 * period) as usize).clamp(256, max_window.max(256)) & !1;
         let half = (window / 2) as i64;
+        let start = centre - half;
 
         // Zero-phase windowing: the window centre goes to index 0, so the
         // measured phases are relative to `centre`.
@@ -273,7 +250,7 @@ impl Resynth {
         let scale = std::f32::consts::TAU / window as f32;
         for i in 0..window {
             let w = 0.5 - 0.5 * (scale * i as f32).cos();
-            let s = self.input[((centre - half + i as i64) as usize) & self.mask];
+            let s = self.input[((start + i as i64) as usize) & self.mask];
             let idx = (i as i64 - half).rem_euclid(self.fft_len as i64) as usize;
             self.fft_in[idx] = s * w;
         }
@@ -415,6 +392,7 @@ impl Resynth {
         };
         self.voiced_amount = target + self.voiced_coef * (self.voiced_amount - target);
         let v = self.voiced_amount;
+
         v * (harmonic + high) + (1.0 - v) * dry
     }
 }

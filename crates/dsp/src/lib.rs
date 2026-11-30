@@ -42,7 +42,9 @@ pub struct Settings {
     pub mix: f32,
     /// Downward-expander threshold in dBFS; <= -100 turns the gate off.
     pub gate_db: f32,
-    /// 0..=1: high-shelf cut above ~3.5 kHz, up to -12 dB.
+    /// 0..=1: high-shelf cut above ~8 kHz on unpitched sound (consonants,
+    /// breaths), up to -12 dB. The reference darkens these slightly and leaves the
+    /// sung parts' tone alone.
     pub smooth: f32,
     /// Gain in dB for unpitched sound (consonants, breaths) relative to
     /// sung notes. On real vocals the reference sits around +2 dB.
@@ -75,7 +77,7 @@ impl Settings {
 }
 
 impl Default for Settings {
-    /// Reference-like defaults: hard snap, smoothed top end, soft gate and light
+    /// Reference-like defaults: 90% snap, slightly darkened consonants, soft gate and light
     /// compression.
     fn default() -> Self {
         Self {
@@ -89,7 +91,7 @@ impl Default for Settings {
             vibrato: 0.0,
             mix: 1.0,
             gate_db: -55.0,
-            smooth: 0.35,
+            smooth: 0.2,
             consonants_db: 2.0,
             compress: 0.1,
             output_gain_db: 3.0,
@@ -159,7 +161,7 @@ impl Engine {
             detector,
             compressor: Compressor::new(sample_rate),
             expander: Expander::new(sample_rate),
-            shelf: HighShelf::new(sample_rate, 3500.0),
+            shelf: HighShelf::new(sample_rate, 8000.0),
             limiter: Limiter::new(sample_rate, -1.0),
             hop,
             hop_counter: 0,
@@ -264,9 +266,9 @@ impl Engine {
         }
 
         y = self.expander.process(y, s.gate_db, 2.0);
-        // Smooth only voiced sound, like the reference's harmonic resynthesis:
-        // consonants and breaths keep their top end.
-        let shelf_db = -12.0 * s.smooth * self.voiced_amount;
+        // Smooth only unpitched sound: on real vocals the reference leaves the
+        // tone of sung notes alone but darkens consonants and breaths.
+        let shelf_db = -12.0 * s.smooth * (1.0 - self.voiced_amount);
         // Quantise to 0.25 dB so coefficients are only recomputed on change.
         self.shelf.set_gain((shelf_db * 4.0).round() / 4.0);
         y = self.shelf.process(y);

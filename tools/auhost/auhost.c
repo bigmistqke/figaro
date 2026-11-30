@@ -152,8 +152,19 @@ static void load_state(AudioUnit au, const char *path) {
     fclose(f);
     CFDataRef data = CFDataCreate(NULL, bytes, len);
     free(bytes);
-    CFPropertyListRef plist = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable, NULL, NULL);
+    CFPropertyListRef plist = CFPropertyListCreateWithData(NULL, data, kCFPropertyListMutableContainers, NULL, NULL);
     if (!plist) { fprintf(stderr, "%s is not a property list\n", path); exit(1); }
+    // Audio Units reject a state whose type/subtype/manufacturer differ from
+    // their own. The component is registered under a private manufacturer
+    // code (see load()), so rewrite it to match states saved by a real host.
+    AudioComponentDescription desc;
+    if (AudioComponentGetDescription(AudioComponentInstanceGetComponent(au), &desc) == noErr &&
+        CFGetTypeID(plist) == CFDictionaryGetTypeID()) {
+        SInt32 manu = (SInt32)desc.componentManufacturer;
+        CFNumberRef n = CFNumberCreate(NULL, kCFNumberSInt32Type, &manu);
+        CFDictionarySetValue((CFMutableDictionaryRef)plist, CFSTR("manufacturer"), n);
+        CFRelease(n);
+    }
     CHECK(AudioUnitSetProperty(au, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &plist, sizeof plist));
 }
 

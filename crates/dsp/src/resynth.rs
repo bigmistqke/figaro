@@ -32,6 +32,8 @@ use std::sync::Arc;
 const MAX_HARMONICS: usize = 128;
 /// Pitch points remembered for looking up the pitch at an analysis time.
 const HISTORY: usize = 512;
+/// Shortest stretch of detected pitch, in seconds, that is rebuilt from harmonics.
+const MIN_RUN: f32 = 0.025;
 
 #[derive(Clone, Copy, Default)]
 struct PitchPoint {
@@ -222,6 +224,60 @@ impl Resynth {
         best.filter(|p| (p.time - t).abs() < (self.sample_rate * 0.012) as i64)
     }
 
+    /// Whether the pitch point nearest input time `t` belongs to a run of
+    /// voiced points at least `MIN_RUN` seconds long. In breath and noisy
+    /// consonants the detector finds a pitch now and then for a frame or
+    /// two; rebuilding harmonics for those and passing dry sound between
+    /// them switches back and forth every few milliseconds, which is heard
+    /// as a growl. The run may reach into points newer than `t`: the delay
+    /// gives about the lookahead plus the longest period of those, so a
+    /// real note start is still rebuilt from its first frame.
+    fn in_voiced_run(&self, t: i64) -> bool {
+        let at = |k: usize| self.history[(self.history_pos + HISTORY - k) % HISTORY];
+        let voiced = |p: &PitchPoint| p.f_in > 0.0 && p.f_out > 0.0;
+        let gap = (self.sample_rate * 0.012) as i64;
+        // k = 1 is the newest point, larger k older
+        let mut nearest = None;
+        for k in 1..=HISTORY {
+            let p = at(k);
+            if p.time == 0 && p.f_in == 0.0 && p.f_out == 0.0 {
+                break;
+            }
+            if nearest.map_or(true, |(_, b): (usize, PitchPoint)| (p.time - t).abs() < (b.time - t).abs()) {
+                nearest = Some((k, p));
+            }
+            if p.time < t - 4096 {
+                break;
+            }
+        }
+        let Some((k0, p0)) = nearest else { return false };
+        if !voiced(&p0) {
+            return false;
+        }
+        let (mut first, mut last) = (p0.time, p0.time);
+        // older
+        let mut prev = p0;
+        for k in k0 + 1..=HISTORY {
+            let p = at(k);
+            if !voiced(&p) || prev.time - p.time > gap || p.time > prev.time {
+                break;
+            }
+            first = p.time;
+            prev = p;
+        }
+        // newer
+        let mut prev = p0;
+        for k in (1..k0).rev() {
+            let p = at(k);
+            if !voiced(&p) || p.time - prev.time > gap || p.time < prev.time {
+                break;
+            }
+            last = p.time;
+            prev = p;
+        }
+        (last - first) as f32 >= MIN_RUN * self.sample_rate
+    }
+
     /// Input sample delayed by the latency, for dry/wet mixing.
     #[inline]
     pub fn delayed_dry(&self) -> f32 {
@@ -233,7 +289,7 @@ impl Resynth {
     fn analyse(&mut self, centre: i64) -> Frame {
         let mut frame = Frame::silent();
         let Some(p) = self.pitch_at(centre) else { return frame };
-        if p.f_in <= 0.0 || p.f_out <= 0.0 {
+        if p.f_in <= 0.0 || p.f_out <= 0.0 || !self.in_voiced_run(centre) {
             return frame;
         }
 

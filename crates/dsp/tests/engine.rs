@@ -343,3 +343,38 @@ fn vocoder_is_silent_on_silence_and_stable_on_noise() {
     engine.process_block(&mut noise);
     assert!(noise.iter().all(|x| x.is_finite() && x.abs() < 2.0));
 }
+
+#[test]
+fn vocoder_passes_brief_pitch_blips_in_noise_dry() {
+    // Breath with a pitch now and then for a few milliseconds, as in a
+    // breathy consonant. Rebuilding harmonics for each blip and passing
+    // dry sound between them is heard as a growl: those blips stay dry.
+    let mut seed = 7u32;
+    let blip = (SR * 0.016) as usize;
+    let every = (SR * 0.08) as usize;
+    let input: Vec<f32> = (0..(SR * 1.5) as usize)
+        .map(|i| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.1;
+            let tone = if i % every < blip {
+                0.4 * (std::f32::consts::TAU * 233.0 * i as f32 / SR).sin()
+            } else {
+                0.0
+            };
+            noise + tone
+        })
+        .collect();
+    let mut engine = Engine::new(SR);
+    engine.set_settings(vocoder_settings());
+    let mut out = input.clone();
+    engine.process_block(&mut out);
+    let lat = engine.latency();
+    let a = (SR * 0.2) as usize;
+    let (mut diff, mut total) = (0f64, 0f64);
+    for i in a..input.len() - lat {
+        diff += ((out[i + lat] - input[i]) as f64).powi(2);
+        total += (input[i] as f64).powi(2);
+    }
+    let residual = 10.0 * (diff / total).log10();
+    assert!(residual < -30.0, "blips were rebuilt: output departs from dry by {residual:.1} dB");
+}

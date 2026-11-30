@@ -6,3 +6,6 @@
 # and the snaptune command-line renderer.
 /samples/dry
 /samples/snaptune
+
+# Real vocal recordings and their renders stay local.
+/samples/real

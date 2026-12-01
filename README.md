@@ -10,30 +10,15 @@ tuned sound; the Tuning controls loosen it up.
 
 ## How it works
 
-**Pitch detection.** The pitch is measured continuously with the YIN
-method. Each measurement is matched to a note of the scale.
-
-**Shifting the voice.** There are two modes:
-
-- *Grain* cuts the voice into short pieces, one per vocal cycle, and
-  overlaps them closer together or further apart to raise or lower the
-  pitch. The voice keeps its own texture and breath.
-- *Vocoder* analyses the voice and rebuilds everything below 4 kHz from
-  pure harmonics at the target pitch, then adds the original sound above
-  4 kHz back on top. The result is smoother and sounds more synthetic.
-
-**After the tuning**, the signal passes through a gate, a high shelf that
-softens consonants and breaths, a level control for consonants, a
-compressor, an output gain and a limiter, in that order.
-
-**Presets.** A preset stores groups of settings (Key, Tuning, Tone,
-Dynamics, Output), and you choose which groups when saving. A preset saved
-without the Key group leaves the key and scale alone when it is loaded.
-Presets are files on disk, so every DAW on the computer sees the same ones.
-
-**Processor use.** When the track is silent, Figaro stops processing until
-sound returns. In Vocoder mode, the *Vocoder Detail* setting lowers the
-analysis rate to use less processor time, at a small cost in detail.
+- **Two modes.** *Grain* shifts the real voice and keeps its breath and
+  texture. *Vocoder* rebuilds it from pure harmonics: smoother, more
+  synthetic.
+- **After the tuning:** gate, consonant softener, compressor, output gain
+  and limiter.
+- **Presets** save only the groups you pick, so one without Key leaves
+  your key and scale alone. They're files, shared by every DAW.
+- **Light on CPU.** A silent track costs next to nothing; *Vocoder
+  Detail* trades a little detail for less.
 
 ## Install
 

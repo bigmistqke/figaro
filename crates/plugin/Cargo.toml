@@ -2,6 +2,9 @@
 name = "figaro"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/bigmistqke/figaro"
+description = "A hard-snap vocal pitch corrector (VST3 and CLAP)"
 
 [lib]
 crate-type = ["cdylib", "lib"]

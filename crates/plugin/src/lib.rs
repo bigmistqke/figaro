@@ -375,7 +375,7 @@ impl Figaro {
 impl Plugin for Figaro {
     const NAME: &'static str = "Figaro";
     const VENDOR: &'static str = "bigmistqke";
-    const URL: &'static str = "";
+    const URL: &'static str = "https://github.com/bigmistqke/figaro";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 

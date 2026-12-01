@@ -9,5 +9,6 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 snaptune-dsp = { path = "../dsp" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

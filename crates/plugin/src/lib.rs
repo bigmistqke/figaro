@@ -1,11 +1,13 @@
-//! Thin nih-plug wrapper around `snaptune-dsp`. No custom editor yet: hosts
-//! show their generic parameter UI.
+//! Thin nih-plug wrapper around `snaptune-dsp`, with a window that has a
+//! preset bar and every control (`editor.rs`).
 
 use nih_plug::prelude::*;
+use nih_plug_egui::EguiState;
 use snaptune_dsp::{CompressorSettings, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
+mod editor;
 pub mod presets;
 
 #[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
@@ -121,6 +123,13 @@ pub struct SnaptuneParams {
     /// plugin's latency, so it is not automatable.
     #[id = "lookahead"]
     pub lookahead: FloatParam,
+
+    /// The window's size, kept with the host's project.
+    #[persist = "editor-state"]
+    pub editor_state: Arc<EguiState>,
+    /// The name of the preset last loaded or saved, kept with the project.
+    #[persist = "preset"]
+    pub preset_name: Arc<RwLock<String>>,
 }
 
 fn percent(name: &'static str, default: f32) -> FloatParam {
@@ -218,6 +227,8 @@ impl Default for SnaptuneParams {
             .with_unit(" ms")
             .with_step_size(1.0)
             .non_automatable(),
+            editor_state: editor::default_state(),
+            preset_name: Arc::new(RwLock::new("Punchy".into())),
         }
     }
 }
@@ -289,6 +300,10 @@ impl Plugin for Snaptune {
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        editor::create(self.params.clone())
     }
 
     fn initialize(

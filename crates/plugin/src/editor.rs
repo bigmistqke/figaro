@@ -684,8 +684,29 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
     picked
 }
 
-/// One octave, C to B, that is the scale: lit keys are in it, the dot marks
-/// the root (the key), the brightest key is the note the voice is tuned to now.
+/// A key's outline down its sides and round its rounded bottom corners
+/// (radius `r`), open at the top where the key meets the keyboard's edge.
+fn open_outline(p: &egui::Painter, rect: Rect, r: f32, color: Color32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let (left, right, bottom) = (rect.left() + 0.5, rect.right() - 0.5, rect.bottom() - 0.5);
+    // a pixel below the top, so the line's soft end doesn't show above the keyboard
+    let top = rect.top() + 1.0;
+    let mut points = vec![Pos2::new(left, top), Pos2::new(left, bottom - r)];
+    let arc = |points: &mut Vec<Pos2>, centre: Pos2, from: f32| {
+        for i in 0..=6 {
+            let a = from - i as f32 / 6.0 * FRAC_PI_2;
+            points.push(centre + r * Vec2::new(a.cos(), a.sin()));
+        }
+    };
+    arc(&mut points, Pos2::new(left + r, bottom - r), PI);
+    arc(&mut points, Pos2::new(right - r, bottom - r), FRAC_PI_2);
+    points.push(Pos2::new(right, top));
+    p.add(Shape::line(points, Stroke::new(1.0_f32, color)));
+}
+
+/// One octave, C to B, that is the scale: keys in it are tinted and
+/// outlined, the dot marks the root (the key), the brightest key is the
+/// note the voice is tuned to now.
 /// Click a key to add or remove it (the scale becomes Custom); shift-click
 /// to make it the root. While MIDI notes are the scale (`midi`, pitch
 /// classes, non-zero), it shows those and clicks do nothing.
@@ -750,11 +771,10 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
         p.rect_filled(rect, corners, fill);
         if black {
-            let line = if on { theme::ACCENT } else { theme::LINE };
-            p.rect_stroke(rect, corners, Stroke::new(1.0_f32, line), StrokeKind::Inside);
-        } else if on {
-            let bottom = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 3.0), rect.max);
-            p.rect_filled(bottom, corners, theme::ACCENT);
+            p.rect_stroke(rect, corners, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+        }
+        if on {
+            open_outline(p, rect, 5.0, theme::ACCENT);
         }
         if hit == Some(n) && !on {
             p.rect_filled(rect, corners, Color32::from_white_alpha(6));

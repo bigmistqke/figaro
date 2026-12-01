@@ -126,7 +126,7 @@ impl Default for Settings {
     /// gate, and the reference's own gentle, slow compressor.
     fn default() -> Self {
         Self {
-            mode: Mode::Grain,
+            mode: Mode::Vocoder,
             detail: Detail::High,
             key: 0,
             scale: Scale::Major,

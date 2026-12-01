@@ -235,7 +235,7 @@ impl Default for FigaroParams {
     fn default() -> Self {
         let d = Settings::default();
         Self {
-            mode: EnumParam::new("Mode", ModeParam::Grain),
+            mode: EnumParam::new("Mode", ModeParam::Vocoder),
             key: EnumParam::new("Key", Key::C),
             scale: EnumParam::new("Scale", ScaleParam::Major),
             retune_ms: FloatParam::new(

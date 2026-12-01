@@ -10,7 +10,7 @@
 use crate::FigaroParams;
 use nih_plug::prelude::{ParamPtr, Params};
 use serde::{Deserialize, Serialize};
-use figaro_dsp::{CompressorSettings, Settings};
+use figaro_dsp::{CompressorSettings, Mode, Settings};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -115,7 +115,7 @@ fn sound(name: &str, s: &Settings) -> Preset {
     Preset {
         name: name.into(),
         values: values(&[
-            ("mode", 0.0),
+            ("mode", if s.mode == Mode::Vocoder { 1.0 } else { 0.0 }),
             ("retune", s.retune_ms),
             ("amount", s.amount),
             ("natural", s.naturalness),
@@ -151,9 +151,10 @@ pub fn builtin() -> Vec<Preset> {
         // Only the Tuning group: every note snapped at once, fully.
         tuning(
             "Hard tune",
-            &[("mode", 0.0), ("retune", 0.0), ("amount", 1.0), ("natural", 0.0), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],
+            &[("mode", 1.0), ("retune", 0.0), ("amount", 1.0), ("natural", 0.0), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],
         ),
-        // Only the Tuning group: slower and looser, slides and vibrato kept.
+        // Only the Tuning group: slower and looser, slides and vibrato kept,
+        // in Grain mode, which keeps the voice's own texture.
         tuning(
             "Natural",
             &[("mode", 0.0), ("retune", 60.0), ("amount", 0.75), ("natural", 0.6), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],

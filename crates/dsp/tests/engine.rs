@@ -22,10 +22,10 @@ fn synth(len: usize, freq: impl Fn(f32) -> f32) -> Vec<f32> {
         .collect()
 }
 
-/// Plain, full-strength pitch correction: no tone chain, and every cent of
-/// error corrected, so tests can check for exact notes.
+/// Plain, full-strength pitch correction in Grain mode: no tone chain, and
+/// every cent of error corrected, so tests can check for exact notes.
 fn dry_settings() -> Settings {
-    Settings { amount: 1.0, ..Settings::default().bypass_tone() }
+    Settings { mode: figaro_dsp::Mode::Grain, amount: 1.0, ..Settings::default().bypass_tone() }
 }
 
 /// Pitch (MIDI) of `input` after processing with `settings`, latency skipped.
@@ -393,7 +393,7 @@ fn after_long_silence_the_engine_sleeps_and_wakes_up_fresh() {
     // A note after two seconds of silence comes out exactly as from a fresh
     // engine: asleep, the engine skips all work, and it wakes in the state it
     // started in. Both modes, with the default tone chain.
-    for settings in [Settings::default(), vocoder_settings()] {
+    for settings in [Settings { mode: figaro_dsp::Mode::Grain, ..Settings::default() }, Settings::default()] {
         let note = note_from_first_sample(SR as usize);
         let silence = 2 * SR as usize;
 

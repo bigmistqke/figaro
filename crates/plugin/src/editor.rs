@@ -72,7 +72,10 @@ fn popup(
         .show(ctx, |ui| {
             design_clip(ui);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_min_width(min_width);
+                // `min_width` is the whole menu's, frame included: as wide
+                // as the box it drops from, not wider by the padding
+                let m = ui.style().spacing.menu_margin;
+                ui.set_min_width((min_width - (m.left + m.right) as f32 - 2.0).max(0.0));
                 // rows as wide as the popup: the whole row is the target,
                 // and its highlight spans it
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), add);

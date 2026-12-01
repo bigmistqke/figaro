@@ -358,14 +358,6 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         // Compact: label | control per row; what each does is on hover.
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             egui::Grid::new("more-grid").num_columns(2).spacing(Vec2::new(16.0, 9.0)).show(ui, |ui| {
-                let hint = "When every MIDI note is released: keep tuning to the last notes (Hold), or go back to the key and scale. In no preset.";
-                menu_label(ui, "MIDI release", hint);
-                let release = params.midi_release.unmodulated_normalized_value().round() as usize;
-                if let Some(i) = segments(ui, &["Hold", "Scale"], release, "midi-release", hint) {
-                    set_normalized(setter, &params.midi_release, i as f32);
-                }
-                ui.end_row();
-
                 let hint = "How far ahead the pitch is read: sets the plugin's latency. In no preset.";
                 menu_label(ui, "Lookahead", hint);
                 let ms = params.lookahead.value();
@@ -396,16 +388,8 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
     response.on_hover_text(hint);
 }
 
-/// Width of every control in the ··· menu: they line up in one column, and
-/// a switch's options share it equally.
+/// Width of the controls in the ··· menu, which line up in one column.
 const MENU_CONTROL_W: f32 = 168.0;
-
-/// A segmented switch: one box, the options side by side in equal parts,
-/// the current one lit. Returns the option clicked, if it isn't the current one.
-fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint: &str) -> Option<usize> {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
-    segments_in(ui, rect, options, current, id, hint, false)
-}
 
 /// A segmented switch over `rect`, faded when `dim`.
 fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, id: &str, hint: &str, dim: bool) -> Option<usize> {
@@ -860,6 +844,28 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         set_normalized(setter, &params.harmony_source, i as f32);
     }
 
+    if from_midi {
+        // Latch: keep the last chord after the keys are let go
+        let latch = Rect::from_min_size(Pos2::new(source.right() + 22.0, mid - 14.0), Vec2::new(72.0, 28.0));
+        let lit = params.harmony_latch.value();
+        let response = ui
+            .interact(latch, ui.id().with("latch"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text("Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release.");
+        let p = ui.painter();
+        p.rect_filled(latch, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
+        if response.hovered() && !lit {
+            p.rect_filled(latch, 4.0, Color32::from_white_alpha(6));
+        }
+        p.rect_stroke(latch, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
+        p.text(latch.center(), Align2::CENTER_CENTER, "Latch", value_font(12.5), fade(if lit { theme::BG } else { theme::DIM }));
+        if response.clicked() {
+            setter.begin_set_parameter(&params.harmony_latch);
+            setter.set_parameter(&params.harmony_latch, !lit);
+            setter.end_set_parameter(&params.harmony_latch);
+        }
+    }
+
     // the steps: an octave, 6th, 5th, 3rd below | the sung note | 3rd, 5th, 6th, octave above
     if !from_midi {
         const NAMES: [&str; 8] = ["8", "6", "5", "3", "3", "5", "6", "8"];
@@ -889,12 +895,13 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(HINTS[i]);
             let p = ui.painter();
-            p.rect_filled(cell, 4.0, fade(if lit { mix(theme::ACCENT, theme::WHITE_KEY, 0.45) } else { theme::FIELD }));
+            // selected as a switch's option is: solid accent, dark text
+            p.rect_filled(cell, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
             if response.hovered() && !lit {
                 p.rect_filled(cell, 4.0, Color32::from_white_alpha(6));
             }
             p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
-            let color = if lit { mix(theme::ACCENT, Color32::WHITE, 0.25) } else { theme::DIM };
+            let color = if lit { theme::BG } else { theme::DIM };
             p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), fade(color));
             if response.clicked() {
                 setter.begin_set_parameter(step);

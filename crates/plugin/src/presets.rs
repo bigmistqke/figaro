@@ -52,7 +52,7 @@ impl Group {
             Group::Dynamics => &["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup"],
             Group::Output => &["mix", "out", "limit", "ceiling"],
             Group::Harmony => &[
-                "harmony", "harmony_source", "harm_down8", "harm_down6", "harm_down5", "harm_down3", "harm_up3",
+                "harmony", "harmony_source", "harmony_latch", "harm_down8", "harm_down6", "harm_down5", "harm_down3", "harm_up3",
                 "harm_up5", "harm_up6", "harm_up8", "blend", "width", "voice_humanize",
             ],
         }
@@ -65,9 +65,8 @@ impl Group {
 
 /// Parameters no preset holds: lookahead changes the plugin's latency, which
 /// a host should not see jump when a preset is picked, and Vocoder Quality
-/// trades sound for processor time, a choice per track rather than a sound;
-/// MIDI Release is about how the track's MIDI is played, also per track.
-pub const NOT_IN_PRESETS: &[&str] = &["detail", "lookahead", "midi_release"];
+/// trades sound for processor time, a choice per track rather than a sound.
+pub const NOT_IN_PRESETS: &[&str] = &["detail", "lookahead"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {

@@ -87,17 +87,6 @@ pub enum HarmonySourceParam {
     Midi,
 }
 
-/// What the tuning follows when no MIDI note is held any more.
-#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
-pub enum MidiReleaseParam {
-    /// Keep tuning to the last notes played, until new ones come.
-    #[name = "Keep the last notes"]
-    Hold,
-    /// Go back to the key and scale.
-    #[name = "Back to the scale"]
-    Scale,
-}
-
 impl From<DetailParam> for Detail {
     fn from(d: DetailParam) -> Self {
         match d {
@@ -170,10 +159,6 @@ pub struct FigaroParams {
     /// time, for tracks where that matters more than the last bit of detail.
     #[id = "detail"]
     pub detail: EnumParam<DetailParam>,
-    /// MIDI notes, while held, replace the scale; this says what happens
-    /// once they're all released.
-    #[id = "midi_release"]
-    pub midi_release: EnumParam<MidiReleaseParam>,
     /// The notes of a custom scale, C to B: used when Scale is Custom. The
     /// keyboard in the window sets them.
     #[id = "note_c"]
@@ -207,6 +192,10 @@ pub struct FigaroParams {
     pub harmony: BoolParam,
     #[id = "harmony_source"]
     pub harmony_source: EnumParam<HarmonySourceParam>,
+    /// From MIDI: keep the last chord sounding after the keys are let go,
+    /// until the next is played. Off, the voices stop on release.
+    #[id = "harmony_latch"]
+    pub harmony_latch: BoolParam,
     /// Which steps of the scale have a voice (from the scale): an octave,
     /// 6th, 5th and 3rd below, then a 3rd, 5th, 6th and octave above.
     #[id = "harm_down8"]
@@ -375,7 +364,6 @@ impl Default for FigaroParams {
             .with_step_size(1.0)
             .non_automatable(),
             detail: EnumParam::new("Vocoder Quality", DetailParam::High),
-            midi_release: EnumParam::new("MIDI Release", MidiReleaseParam::Hold),
             note_c: BoolParam::new("Note C", false),
             note_cs: BoolParam::new("Note C#", false),
             note_d: BoolParam::new("Note D", false),
@@ -390,6 +378,7 @@ impl Default for FigaroParams {
             note_b: BoolParam::new("Note B", false),
             harmony: BoolParam::new("Harmony", false),
             harmony_source: EnumParam::new("Harmony Source", HarmonySourceParam::Scale),
+            harmony_latch: BoolParam::new("Harmony Latch", false),
             harm_down8: BoolParam::new("Harmony Octave Below", false),
             harm_down6: BoolParam::new("Harmony 6th Below", false),
             harm_down5: BoolParam::new("Harmony 5th Below", false),
@@ -416,7 +405,7 @@ pub struct Figaro {
     /// MIDI notes held now, by note number.
     held: [bool; 128],
     /// The last MIDI notes held (bit `n` = note `n`), kept after they're
-    /// released for MIDI Release's "Keep the last notes".
+    /// released for the harmony's Latch.
     last_held: u128,
     /// The pitch classes MIDI tunes to right now (bit 0 = C), 0 when the
     /// scale is in charge: written by the audio thread, read by the window.
@@ -550,7 +539,7 @@ impl Plugin for Figaro {
             context.set_latency_samples(self.engine.latency() as u32);
         }
         // MIDI notes, read once per block: the held notes, octave and all,
-        // become the scale.
+        // become the scale while held, or the harmony voices.
         while let Some(event) = context.next_event() {
             match event {
                 NoteEvent::NoteOn { note, velocity, .. } => self.held[note as usize] = velocity > 0.0,
@@ -562,15 +551,13 @@ impl Plugin for Figaro {
         if held != 0 {
             self.last_held = held;
         }
-        let midi = match (held, self.params.midi_release.value()) {
-            (0, MidiReleaseParam::Hold) => self.last_held,
-            (0, MidiReleaseParam::Scale) => 0,
-            (held, _) => held,
-        };
-        // With harmony from MIDI, the notes are the voices' and the lead
-        // keeps to the scale.
+        // With harmony from MIDI, the notes are the voices' (kept after
+        // release with Latch) and the lead keeps to the scale; otherwise
+        // they tune the lead while held, which goes back to the scale on
+        // release, as other tuners do.
         let to_voices = self.params.harmony.value() && self.params.harmony_source.value() == HarmonySourceParam::Midi;
-        let (lead_midi, voice_midi) = if to_voices { (0, midi) } else { (midi, 0) };
+        let latched = if held == 0 && self.params.harmony_latch.value() { self.last_held } else { held };
+        let (lead_midi, voice_midi) = if to_voices { (0, latched) } else { (held, 0) };
         self.midi_notes.store(if lead_midi == 0 { 0 } else { Scale::Exact(lead_midi).notes(0) }, Ordering::Relaxed);
 
         let settings = self.settings(lead_midi, voice_midi);

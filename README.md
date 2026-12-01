@@ -54,14 +54,14 @@ memory, so restart the DAW to hear a new version.
   make it the root. The note your voice is being tuned to lights up.
 - **MIDI.** Play notes into Figaro and the voice tunes to the notes held
   instead of the scale, at exactly the pitch played (octave included); the
-  keyboard shows them. What happens when they're released (keep the last notes, or go
-  back to the scale) is in the **···** menu. In Ableton Live, set a MIDI
-  track's *MIDI To* to the vocal track and choose Figaro.
+  keyboard shows them. Let go and it goes back to the scale. In Ableton
+  Live, set a MIDI track's *MIDI To* to the vocal track and choose Figaro.
 - **Harmony** (the bar along the bottom, switched with its dot). With
   *Scale*, click the steps that get a voice: a 3rd, 5th, 6th or octave
   below or above the sung note, following the scale. With *MIDI*, every
   note held sings a voice (routed as for MIDI above), and the lead keeps
-  to the scale. *Blend* sets the lead against the voices, *Width* spreads
+  to the scale; the voices stop when you let go, unless *Latch* is on,
+  which keeps the last chord until the next. *Blend* sets the lead against the voices, *Width* spreads
   them left and right, *Humanize* makes them sound like several singers.
   Up to four voices.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %
@@ -70,10 +70,8 @@ memory, so restart the DAW to hear a new version.
 - **Tone, Dynamics, Output, Limiter** shape the sound after the tuning.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default.
-- The **···** menu holds settings per track that no preset changes:
-  what MIDI does on release, and *Lookahead* (which sets the plugin's
-  latency). *Quality*, next to Mode in Vocoder mode, is in no preset
-  either.
+- The **···** menu holds *Lookahead*, which sets the plugin's latency;
+  like *Quality* (next to Mode in Vocoder mode), no preset changes it.
 
 ## Build from source
 

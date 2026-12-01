@@ -5,6 +5,10 @@ Windows and Linux. Built for the robotic, glassy, in-your-face tuned vocal:
 every note snapped onto the scale, with the controls to loosen it up when
 you want it more human.
 
+<p align="center">
+  <img src="docs/figaro.png" alt="Figaro's window: a preset bar, the scale on a keyboard, and the Tuning, Tone, Dynamics, Output and Limiter controls" width="685">
+</p>
+
 - **Two ways to move the voice.** *Grain* shifts the real voice in
   pitch-synchronous grains and keeps its breath and texture. *Vocoder*
   rebuilds the voice from steady harmonics below 4 kHz, with the original

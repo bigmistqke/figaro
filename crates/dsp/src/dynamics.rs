@@ -53,11 +53,25 @@ pub struct Compressor {
     release: f32,
     /// Smoothed gain reduction in dB (>= 0).
     reduction: f32,
+    /// The makeup gain as a factor, for the makeup in dB it was made from.
+    makeup: (f32, f32),
+    /// For the threshold it was made from: an input level safely below the
+    /// knee, under which the target reduction is zero without taking a
+    /// logarithm.
+    below_knee: (f32, f32),
 }
 
 impl Compressor {
     pub fn new(sample_rate: f32) -> Self {
-        Self { sample_rate, times: (0.0, 0.0), attack: 0.0, release: 0.0, reduction: 0.0 }
+        Self {
+            sample_rate,
+            times: (0.0, 0.0),
+            attack: 0.0,
+            release: 0.0,
+            reduction: 0.0,
+            makeup: (f32::NAN, 1.0),
+            below_knee: (f32::NAN, 0.0),
+        }
     }
 
     pub fn reset(&mut self) {
@@ -66,7 +80,12 @@ impl Compressor {
 
     #[inline]
     pub fn process(&mut self, x: f32, s: &CompressorSettings) -> f32 {
-        let makeup = db_to_lin(s.makeup_db);
+        // Conversions from dB are cached for the settings they were made
+        // for, so the result is the same as converting on every sample.
+        if self.makeup.0 != s.makeup_db {
+            self.makeup = (s.makeup_db, db_to_lin(s.makeup_db));
+        }
+        let makeup = self.makeup.1;
         if s.ratio <= 1.0 {
             self.reduction = 0.0;
             return x * makeup;
@@ -77,17 +96,30 @@ impl Compressor {
             self.release = coef(self.sample_rate, s.release_ms.max(0.01));
         }
         let knee = 6.0;
-        let slope = 1.0 - 1.0 / s.ratio;
-        let over = lin_to_db(x.abs()) - s.threshold_db;
-        let target = if over <= -knee / 2.0 {
+        if self.below_knee.0 != s.threshold_db {
+            // 1 % under the knee's foot: far outside any rounding of the
+            // logarithm, so these samples would get a zero target anyway.
+            self.below_knee = (s.threshold_db, db_to_lin(s.threshold_db - knee / 2.0) * 0.99);
+        }
+        let target = if x.abs() < self.below_knee.1 {
             0.0
-        } else if over >= knee / 2.0 {
-            over * slope
         } else {
-            slope * (over + knee / 2.0).powi(2) / (2.0 * knee)
+            let slope = 1.0 - 1.0 / s.ratio;
+            let over = lin_to_db(x.abs()) - s.threshold_db;
+            if over <= -knee / 2.0 {
+                0.0
+            } else if over >= knee / 2.0 {
+                over * slope
+            } else {
+                slope * (over + knee / 2.0).powi(2) / (2.0 * knee)
+            }
         };
         let c = if target > self.reduction { self.attack } else { self.release };
         self.reduction = target + c * (self.reduction - target);
+        if self.reduction == 0.0 {
+            // db_to_lin(-0.0) is exactly 1
+            return x * makeup;
+        }
         x * makeup * db_to_lin(-self.reduction)
     }
 }

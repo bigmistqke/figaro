@@ -162,6 +162,8 @@ pub struct Engine {
     quiet_in: usize,
     quiet_out: usize,
     asleep: bool,
+    /// The consonant gain in dB last used, and its factor.
+    unvoiced_gain: (f32, f32),
 }
 
 /// Below this (−120 dBFS) a sample counts as silence for sleeping.
@@ -218,6 +220,7 @@ impl Engine {
             quiet_in: 0,
             quiet_out: 0,
             asleep: false,
+            unvoiced_gain: (0.0, 1.0),
         };
         engine.update_voicing_len();
         engine
@@ -351,7 +354,12 @@ impl Engine {
         self.voiced_amount = voiced + self.voiced_coef * (self.voiced_amount - voiced);
         let unvoiced_db = s.consonants_db * (1.0 - self.voiced_amount);
         if unvoiced_db != 0.0 {
-            y *= 10f32.powf(unvoiced_db / 20.0);
+            // The voicing settles on exactly 0 or 1 within a held note or a
+            // pause, so the last gain usually still holds.
+            if self.unvoiced_gain.0 != unvoiced_db {
+                self.unvoiced_gain = (unvoiced_db, 10f32.powf(unvoiced_db / 20.0));
+            }
+            y *= self.unvoiced_gain.1;
         }
 
         y = self.expander.process(y, s.gate_db, 2.0);

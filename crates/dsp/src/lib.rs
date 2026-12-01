@@ -22,6 +22,31 @@ pub enum Mode {
     Vocoder,
 }
 
+/// How often Vocoder mode measures the voice: more often follows it more
+/// closely, less often costs less processor time (the measuring is about a
+/// quarter of what Vocoder mode costs at High).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Detail {
+    /// About every 3 ms.
+    #[default]
+    High,
+    /// About every 6 ms: half the measuring.
+    Medium,
+    /// About every 12 ms: a quarter of the measuring.
+    Low,
+}
+
+impl Detail {
+    /// How many of High's hops go into one hop at this detail.
+    pub fn hop_factor(self) -> usize {
+        match self {
+            Detail::High => 1,
+            Detail::Medium => 2,
+            Detail::Low => 4,
+        }
+    }
+}
+
 use dynamics::{Compressor, Expander, Limiter};
 pub use dynamics::CompressorSettings;
 use pitch::PitchDetector;
@@ -41,6 +66,8 @@ pub const MAX_LOOKAHEAD_MS: f32 = 20.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub mode: Mode,
+    /// How often Vocoder mode measures the voice.
+    pub detail: Detail,
     /// Pitch class of the key, 0 = C ... 11 = B.
     pub key: u8,
     pub scale: Scale,
@@ -100,6 +127,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: Mode::Grain,
+            detail: Detail::High,
             key: 0,
             scale: Scale::Major,
             retune_ms: 0.0,
@@ -256,6 +284,7 @@ impl Engine {
     pub fn set_settings(&mut self, settings: Settings) {
         let mode_changed = settings.mode != self.settings.mode;
         self.settings = settings;
+        self.resynth.set_hop_factor(settings.detail.hop_factor());
         if mode_changed {
             // The inactive mode's buffers are stale: start both afresh.
             self.reset();

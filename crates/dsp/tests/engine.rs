@@ -427,3 +427,34 @@ fn a_tail_is_not_cut_off_by_sleep() {
     let level = (tail.iter().map(|y| y * y).sum::<f32>() / tail.len() as f32).sqrt();
     assert!(level > 0.01, "the last {} samples of the note are missing (rms {level})", engine.latency());
 }
+
+#[test]
+fn every_vocoder_detail_snaps_and_keeps_the_level() {
+    // Medium and Low measure the voice less often: they must still put a
+    // note in key, follow a glide onto semitones, and keep the level of an
+    // in-tune note, like High.
+    use snaptune_dsp::Detail;
+    for detail in [Detail::High, Detail::Medium, Detail::Low] {
+        let settings = Settings { detail, ..vocoder_settings() };
+
+        let input = synth(SR as usize, |_| 440.0 * 2f32.powf((61.3 - 69.0) / 12.0));
+        let p = tuned_track(&input, Settings { key: 0, scale: Scale::Major, ..settings });
+        let mean = p.iter().sum::<f32>() / p.len() as f32;
+        assert!((mean - 62.0).abs() < 0.05, "{detail:?}: mean output pitch {mean}");
+
+        let glide = synth((SR * 3.0) as usize, |t| 220.0 * 2f32.powf(t * 7.0 / 3.0 / 12.0));
+        let p = tuned_track(&glide, Settings { scale: Scale::Chromatic, ..settings });
+        let on = p.iter().filter(|m| (*m - m.round()).abs() < 0.12).count() as f32 / p.len() as f32;
+        assert!(on > 0.85, "{detail:?}: only {:.0}% of frames on a semitone", on * 100.0);
+
+        let note = synth((SR * 1.5) as usize, |_| 220.0);
+        let mut engine = Engine::new(SR);
+        engine.set_settings(settings);
+        let mut out = note.clone();
+        engine.process_block(&mut out);
+        let (lat, a) = (engine.latency(), engine.latency() + (SR * 0.3) as usize);
+        let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+        let level = 20.0 * (rms(&out[a..]) / rms(&note[a - lat..note.len() - lat])).log10();
+        assert!(level.abs() < 1.0, "{detail:?}: level changed by {level:.2} dB");
+    }
+}

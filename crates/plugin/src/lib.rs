@@ -3,7 +3,7 @@
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
-use snaptune_dsp::{CompressorSettings, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use snaptune_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::{Arc, RwLock};
 
@@ -65,6 +65,23 @@ pub enum ModeParam {
     Vocoder,
 }
 
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum DetailParam {
+    High,
+    Medium,
+    Low,
+}
+
+impl From<DetailParam> for Detail {
+    fn from(d: DetailParam) -> Self {
+        match d {
+            DetailParam::High => Detail::High,
+            DetailParam::Medium => Detail::Medium,
+            DetailParam::Low => Detail::Low,
+        }
+    }
+}
+
 impl From<ModeParam> for Mode {
     fn from(m: ModeParam) -> Self {
         match m {
@@ -123,6 +140,10 @@ pub struct SnaptuneParams {
     /// plugin's latency, so it is not automatable.
     #[id = "lookahead"]
     pub lookahead: FloatParam,
+    /// How often Vocoder mode measures the voice: Low costs less processor
+    /// time, for tracks where that matters more than the last bit of detail.
+    #[id = "detail"]
+    pub detail: EnumParam<DetailParam>,
 
     /// The window's size, kept with the host's project.
     #[persist = "editor-state"]
@@ -227,6 +248,7 @@ impl Default for SnaptuneParams {
             .with_unit(" ms")
             .with_step_size(1.0)
             .non_automatable(),
+            detail: EnumParam::new("Vocoder Detail", DetailParam::High),
             editor_state: editor::default_state(),
             preset_name: Arc::new(RwLock::new("Default".into())),
         }
@@ -249,6 +271,7 @@ impl Snaptune {
         let p = &self.params;
         Settings {
             mode: p.mode.value().into(),
+            detail: p.detail.value().into(),
             key: p.key.value() as u8,
             scale: p.scale.value().into(),
             retune_ms: p.retune_ms.value(),

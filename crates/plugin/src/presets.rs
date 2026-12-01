@@ -55,8 +55,9 @@ impl Group {
 }
 
 /// Parameters no preset holds: lookahead changes the plugin's latency, which
-/// a host should not see jump when a preset is picked.
-pub const NOT_IN_PRESETS: &[&str] = &["lookahead"];
+/// a host should not see jump when a preset is picked, and Vocoder Detail
+/// trades sound for processor time, a choice per track rather than a sound.
+pub const NOT_IN_PRESETS: &[&str] = &["detail", "lookahead"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {

@@ -60,7 +60,13 @@ pub fn create(params: Arc<SnaptuneParams>) -> Option<Box<dyn Editor>> {
                         ui.end_row();
                     }
                 });
-                ui.label(RichText::new("Lookahead is in no preset: it changes the plugin's latency.").weak());
+                ui.label(
+                    RichText::new(
+                        "These are in no preset. Lookahead changes the plugin's latency; \
+                         Vocoder Detail trades detail for processor time (Low is cheapest).",
+                    )
+                    .weak(),
+                );
             });
         });
         save_dialog(ctx, &params, state);
@@ -263,6 +269,7 @@ fn control(ui: &mut egui::Ui, p: &SnaptuneParams, setter: &ParamSetter, id: &str
         "limit" => toggle(ui, &p.limiter, setter),
         "ceiling" => slider(ui, &p.ceiling, setter),
         "lookahead" => slider(ui, &p.lookahead, setter),
+        "detail" => choice(ui, &p.detail, setter),
         other => {
             ui.label(other);
             ui.label("?");

@@ -111,6 +111,10 @@ pub struct Resynth {
     latency: usize,
     max_latency: usize,
     hop: usize,
+    /// The hop at High detail (about 3 ms), and the one asked for, which
+    /// takes over at the next frame boundary so no frame is cut short.
+    base_hop: usize,
+    wanted_hop: usize,
     /// Samples since the current frame started.
     frame_pos: usize,
     cutoff: f32,
@@ -168,6 +172,8 @@ impl Resynth {
             latency: latency.min(max_latency),
             max_latency,
             hop: ((sample_rate / 344.0) as usize).max(16),
+            base_hop: ((sample_rate / 344.0) as usize).max(16),
+            wanted_hop: ((sample_rate / 344.0) as usize).max(16),
             frame_pos: 0,
             cutoff,
             history: vec![PitchPoint::default(); HISTORY],
@@ -195,6 +201,11 @@ impl Resynth {
 
     pub fn latency(&self) -> usize {
         self.latency
+    }
+
+    /// Measure every `factor` High-detail hops (1, 2 or 4).
+    pub fn set_hop_factor(&mut self, factor: usize) {
+        self.wanted_hop = self.base_hop * factor.max(1);
     }
 
     /// Change the latency (it must match the rest of the engine). Clears
@@ -425,6 +436,7 @@ impl Resynth {
         let t = self.n - 1 - self.latency as i64;
 
         if self.frame_pos == 0 {
+            self.hop = self.wanted_hop;
             std::mem::swap(&mut self.current, &mut self.next);
             let mut next = std::mem::take(&mut self.next);
             self.analyse(t + self.hop as i64, &mut next);

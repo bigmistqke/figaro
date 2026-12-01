@@ -43,6 +43,8 @@ pub enum ScaleParam {
     #[name = "Minor Pentatonic"]
     MinorPentatonic,
     Blues,
+    /// The notes switched on with the Note parameters (the keyboard).
+    Custom,
 }
 
 impl From<ScaleParam> for Scale {
@@ -55,6 +57,8 @@ impl From<ScaleParam> for Scale {
             ScaleParam::MajorPentatonic => Scale::MajorPentatonic,
             ScaleParam::MinorPentatonic => Scale::MinorPentatonic,
             ScaleParam::Blues => Scale::Blues,
+            // filled in from the Note parameters by `Figaro::settings`
+            ScaleParam::Custom => Scale::Custom(0),
         }
     }
 }
@@ -144,6 +148,32 @@ pub struct FigaroParams {
     /// time, for tracks where that matters more than the last bit of detail.
     #[id = "detail"]
     pub detail: EnumParam<DetailParam>,
+    /// The notes of a custom scale, C to B: used when Scale is Custom. The
+    /// keyboard in the window sets them.
+    #[id = "note_c"]
+    pub note_c: BoolParam,
+    #[id = "note_cs"]
+    pub note_cs: BoolParam,
+    #[id = "note_d"]
+    pub note_d: BoolParam,
+    #[id = "note_ds"]
+    pub note_ds: BoolParam,
+    #[id = "note_e"]
+    pub note_e: BoolParam,
+    #[id = "note_f"]
+    pub note_f: BoolParam,
+    #[id = "note_fs"]
+    pub note_fs: BoolParam,
+    #[id = "note_g"]
+    pub note_g: BoolParam,
+    #[id = "note_gs"]
+    pub note_gs: BoolParam,
+    #[id = "note_a"]
+    pub note_a: BoolParam,
+    #[id = "note_as"]
+    pub note_as: BoolParam,
+    #[id = "note_b"]
+    pub note_b: BoolParam,
 
     /// The window's size, kept with the host's project.
     #[persist = "editor-state"]
@@ -151,6 +181,31 @@ pub struct FigaroParams {
     /// The name of the preset last loaded or saved, kept with the project.
     #[persist = "preset"]
     pub preset_name: Arc<RwLock<String>>,
+}
+
+impl FigaroParams {
+    /// The Note parameters, C first.
+    pub fn notes(&self) -> [&BoolParam; 12] {
+        [
+            &self.note_c,
+            &self.note_cs,
+            &self.note_d,
+            &self.note_ds,
+            &self.note_e,
+            &self.note_f,
+            &self.note_fs,
+            &self.note_g,
+            &self.note_gs,
+            &self.note_a,
+            &self.note_as,
+            &self.note_b,
+        ]
+    }
+
+    /// The custom scale's notes: bit 0 for C up to bit 11 for B.
+    pub fn custom_notes(&self) -> u16 {
+        self.notes().iter().enumerate().fold(0, |m, (i, n)| if n.value() { m | (1 << i) } else { m })
+    }
 }
 
 fn percent(name: &'static str, default: f32) -> FloatParam {
@@ -249,6 +304,18 @@ impl Default for FigaroParams {
             .with_step_size(1.0)
             .non_automatable(),
             detail: EnumParam::new("Vocoder Detail", DetailParam::High),
+            note_c: BoolParam::new("Note C", false),
+            note_cs: BoolParam::new("Note C#", false),
+            note_d: BoolParam::new("Note D", false),
+            note_ds: BoolParam::new("Note D#", false),
+            note_e: BoolParam::new("Note E", false),
+            note_f: BoolParam::new("Note F", false),
+            note_fs: BoolParam::new("Note F#", false),
+            note_g: BoolParam::new("Note G", false),
+            note_gs: BoolParam::new("Note G#", false),
+            note_a: BoolParam::new("Note A", false),
+            note_as: BoolParam::new("Note A#", false),
+            note_b: BoolParam::new("Note B", false),
             editor_state: editor::default_state(),
             preset_name: Arc::new(RwLock::new("Default".into())),
         }
@@ -273,7 +340,10 @@ impl Figaro {
             mode: p.mode.value().into(),
             detail: p.detail.value().into(),
             key: p.key.value() as u8,
-            scale: p.scale.value().into(),
+            scale: match p.scale.value() {
+                ScaleParam::Custom => Scale::Custom(self.params.custom_notes()),
+                named => named.into(),
+            },
             retune_ms: p.retune_ms.value(),
             amount: p.amount.value(),
             naturalness: p.naturalness.value(),

@@ -270,6 +270,17 @@ fn control(ui: &mut egui::Ui, p: &FigaroParams, setter: &ParamSetter, id: &str) 
         "ceiling" => slider(ui, &p.ceiling, setter),
         "lookahead" => slider(ui, &p.lookahead, setter),
         "detail" => choice(ui, &p.detail, setter),
+        note if note.starts_with("note_") => {
+            const IDS: [&str; 12] =
+                ["note_c", "note_cs", "note_d", "note_ds", "note_e", "note_f", "note_fs", "note_g", "note_gs", "note_a", "note_as", "note_b"];
+            match IDS.iter().position(|i| *i == note) {
+                Some(i) => toggle(ui, p.notes()[i], setter),
+                None => {
+                    ui.label(note);
+                    ui.label("?");
+                }
+            }
+        }
         other => {
             ui.label(other);
             ui.label("?");

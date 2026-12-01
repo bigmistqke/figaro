@@ -41,7 +41,10 @@ impl Group {
     /// The parameter ids in this group, in the order the editor shows them.
     pub fn ids(self) -> &'static [&'static str] {
         match self {
-            Group::Key => &["key", "scale"],
+            Group::Key => &[
+                "key", "scale", "note_c", "note_cs", "note_d", "note_ds", "note_e", "note_f", "note_fs", "note_g",
+                "note_gs", "note_a", "note_as", "note_b",
+            ],
             Group::Tuning => &["mode", "retune", "amount", "natural", "humanize", "flex", "vibrato"],
             Group::Tone => &["gate", "smooth", "consonants"],
             Group::Dynamics => &["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup"],

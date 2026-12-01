@@ -319,7 +319,7 @@ impl Default for FigaroParams {
             .with_unit(" ms")
             .with_step_size(1.0)
             .non_automatable(),
-            detail: EnumParam::new("Vocoder Detail", DetailParam::High),
+            detail: EnumParam::new("Vocoder Quality", DetailParam::High),
             midi_release: EnumParam::new("MIDI Release", MidiReleaseParam::Hold),
             note_c: BoolParam::new("Note C", false),
             note_cs: BoolParam::new("Note C#", false),

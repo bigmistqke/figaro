@@ -58,7 +58,7 @@ impl Group {
 }
 
 /// Parameters no preset holds: lookahead changes the plugin's latency, which
-/// a host should not see jump when a preset is picked, and Vocoder Detail
+/// a host should not see jump when a preset is picked, and Vocoder Quality
 /// trades sound for processor time, a choice per track rather than a sound;
 /// MIDI Release is about how the track's MIDI is played, also per track.
 pub const NOT_IN_PRESETS: &[&str] = &["detail", "lookahead", "midi_release"];

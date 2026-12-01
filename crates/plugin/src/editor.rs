@@ -7,7 +7,7 @@
 //! undoable and automatable like any edit made in the host.
 
 use crate::presets::{self, Group, Preset};
-use crate::{FigaroParams, ScaleParam};
+use crate::{FigaroParams, ModeParam, ScaleParam};
 use figaro_dsp::{Scale, MAX_LOOKAHEAD_MS};
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{
@@ -350,14 +350,6 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         // Compact: label | control per row; what each does is on hover.
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             egui::Grid::new("more-grid").num_columns(2).spacing(Vec2::new(16.0, 9.0)).show(ui, |ui| {
-                let hint = "How often Vocoder mode measures the voice: lower uses less CPU. In no preset.";
-                menu_label(ui, "Detail", hint);
-                let detail = (params.detail.unmodulated_normalized_value() * 2.0).round() as usize;
-                if let Some(i) = segments(ui, &["High", "Med", "Low"], detail, "detail", hint) {
-                    set_normalized(setter, &params.detail, i as f32 / 2.0);
-                }
-                ui.end_row();
-
                 let hint = "When every MIDI note is released: keep tuning to the last notes (Hold), or go back to the key and scale. In no preset.";
                 menu_label(ui, "MIDI release", hint);
                 let release = params.midi_release.unmodulated_normalized_value().round() as usize;
@@ -645,11 +637,25 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
 
     // Mode, at the right
     let mode_box = Rect::from_min_max(Pos2::new(o.x + WIDTH - 32.0 - 124.0, o.y - 4.0), Pos2::new(o.x + WIDTH - 32.0, o.y + 26.0));
-    spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
+    let mode_title = spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
     let mode = params.mode.value() as usize;
     const MODES: [&str; 2] = ["Grain", "Vocoder"];
     if let Some(i) = select(ui, mode_box, MODES[mode], &MODES, Some(mode), "mode-menu") {
         set_normalized(setter, &params.mode, i as f32);
+    }
+
+    // Quality, left of Mode, only while Vocoder is chosen: it does nothing in Grain
+    if params.mode.value() == ModeParam::Vocoder {
+        let quality_box = Rect::from_min_max(
+            Pos2::new(mode_title.left() - 28.0 - 104.0, o.y - 4.0),
+            Pos2::new(mode_title.left() - 28.0, o.y + 26.0),
+        );
+        spaced(ui, "QUALITY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(quality_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
+        let quality = params.detail.value() as usize;
+        const QUALITIES: [&str; 3] = ["High", "Medium", "Low"];
+        if let Some(i) = select(ui, quality_box, QUALITIES[quality], &QUALITIES, Some(quality), "quality-menu") {
+            set_normalized(setter, &params.detail, i as f32 / 2.0);
+        }
     }
 }
 

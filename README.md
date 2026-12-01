@@ -17,8 +17,8 @@ tuned sound; the Tuning controls loosen it up.
   and limiter.
 - **Presets** save only the groups you pick, so one without Key leaves
   your key and scale alone. They're files, shared by every DAW.
-- **Light on CPU.** A silent track costs next to nothing; *Vocoder
-  Detail* trades a little detail for less.
+- **Light on CPU.** A silent track costs next to nothing; in Vocoder
+  mode, a lower *Quality* trades a little detail for less.
 
 ## Install
 
@@ -62,8 +62,9 @@ memory, so restart the DAW to hear a new version.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default.
 - The **···** menu holds settings per track that no preset changes:
-  *Vocoder Detail*, what MIDI does on release, and *Lookahead* (which
-  sets the plugin's latency).
+  what MIDI does on release, and *Lookahead* (which sets the plugin's
+  latency). *Quality*, next to Mode in Vocoder mode, is in no preset
+  either.
 
 ## Build from source
 

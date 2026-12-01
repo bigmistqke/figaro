@@ -45,7 +45,7 @@ struct PitchPoint {
 }
 
 /// One analysis frame, ready to synthesise.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Frame {
     voiced: bool,
     f_out: f32,
@@ -55,11 +55,23 @@ struct Frame {
     /// would dip the level whenever a harmonic's phase moves.
     amps: Vec<f32>,
     phases: Vec<f32>,
+    /// How many harmonics are rebuilt: `amps` is above zero for exactly
+    /// these, and zero beyond.
+    harmonics: usize,
 }
 
 impl Frame {
+    /// Back to silence, keeping the buffers (no allocation).
+    fn clear(&mut self) {
+        self.amps[..self.harmonics].fill(0.0);
+        self.phases[..self.harmonics].fill(0.0);
+        self.voiced = false;
+        self.f_out = 0.0;
+        self.harmonics = 0;
+    }
+
     fn silent() -> Self {
-        Self { voiced: false, f_out: 0.0, amps: vec![0.0; MAX_HARMONICS], phases: vec![0.0; MAX_HARMONICS] }
+        Self { voiced: false, f_out: 0.0, amps: vec![0.0; MAX_HARMONICS], phases: vec![0.0; MAX_HARMONICS], harmonics: 0 }
     }
 }
 
@@ -109,6 +121,9 @@ pub struct Resynth {
     fft_len: usize,
     fft: Arc<dyn RealToComplex<f32>>,
     fft_in: Vec<f32>,
+    /// The analysis window for the last length used, and that length.
+    hann: Vec<f32>,
+    hann_len: usize,
     spectrum: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
     /// Measured harmonics of the input: (frequency Hz, level dB, phase rad).
@@ -121,8 +136,12 @@ pub struct Resynth {
     /// Per harmonic, for the current frame: unit phasor of the relative
     /// phase, and the rotation that sweeps it to the next frame's phase
     /// over one hop (the shorter way round).
-    rel_phasor: Vec<Complex<f32>>,
-    rel_step: Vec<Complex<f32>>,
+    /// Real and imaginary parts apart, so the sine bank can work on four
+    /// harmonics at once with vector instructions.
+    rel_re: Vec<f32>,
+    rel_im: Vec<f32>,
+    step_re: Vec<f32>,
+    step_im: Vec<f32>,
     highpass: [Biquad; 2],
     voiced_amount: f32,
     voiced_coef: f32,
@@ -155,6 +174,8 @@ impl Resynth {
             history_pos: 0,
             fft_len,
             fft_in: fft.make_input_vec(),
+            hann: vec![0.0; fft_len],
+            hann_len: 0,
             spectrum: fft.make_output_vec(),
             scratch: fft.make_scratch_vec(),
             fft,
@@ -162,8 +183,10 @@ impl Resynth {
             current: Frame::silent(),
             next: Frame::silent(),
             phase: 0.0,
-            rel_phasor: vec![Complex::new(1.0, 0.0); MAX_HARMONICS],
-            rel_step: vec![Complex::new(1.0, 0.0); MAX_HARMONICS],
+            rel_re: vec![1.0; MAX_HARMONICS],
+            rel_im: vec![0.0; MAX_HARMONICS],
+            step_re: vec![1.0; MAX_HARMONICS],
+            step_im: vec![0.0; MAX_HARMONICS],
             highpass,
             voiced_amount: 0.0,
             voiced_coef: (-1.0 / (sample_rate * 0.005)).exp(),
@@ -187,8 +210,8 @@ impl Resynth {
         self.frame_pos = 0;
         self.history.fill(PitchPoint::default());
         self.history_pos = 0;
-        self.current = Frame::silent();
-        self.next = Frame::silent();
+        self.current.clear();
+        self.next.clear();
         self.phase = 0.0;
         for h in &mut self.highpass {
             h.z = [0.0; 2];
@@ -285,12 +308,13 @@ impl Resynth {
     }
 
     /// Measure the input's harmonics around input time `centre` and build
-    /// the frame to synthesise there.
-    fn analyse(&mut self, centre: i64) -> Frame {
-        let mut frame = Frame::silent();
-        let Some(p) = self.pitch_at(centre) else { return frame };
+    /// the frame to synthesise there, in `frame` (cleared first; its buffers
+    /// are reused, so nothing is allocated on the audio thread).
+    fn analyse(&mut self, centre: i64, frame: &mut Frame) {
+        frame.clear();
+        let Some(p) = self.pitch_at(centre) else { return };
         if p.f_in <= 0.0 || p.f_out <= 0.0 || !self.in_voiced_run(centre) {
-            return frame;
+            return;
         }
 
         // Window of about four cycles, as long as the latency allows.
@@ -302,16 +326,26 @@ impl Resynth {
 
         // Zero-phase windowing: the window centre goes to index 0, so the
         // measured phases are relative to `centre`.
+        // The Hann window is only recomputed when its length changes, which
+        // within a held note it mostly doesn't.
+        if self.hann_len != window {
+            let scale = std::f32::consts::TAU / window as f32;
+            for i in 0..window {
+                self.hann[i] = 0.5 - 0.5 * (scale * i as f32).cos();
+            }
+            self.hann_len = window;
+        }
         self.fft_in.fill(0.0);
-        let scale = std::f32::consts::TAU / window as f32;
+        let half = half as usize;
+        let tail = self.fft_len - half;
         for i in 0..window {
-            let w = 0.5 - 0.5 * (scale * i as f32).cos();
-            let s = self.input[((start + i as i64) as usize) & self.mask];
-            let idx = (i as i64 - half).rem_euclid(self.fft_len as i64) as usize;
-            self.fft_in[idx] = s * w;
+            let x = self.input[((start + i as i64) as usize) & self.mask];
+            // i < half wraps round to the end of the buffer, the rest from 0
+            let idx = if i < half { tail + i } else { i - half };
+            self.fft_in[idx] = x * self.hann[i];
         }
         if self.fft.process_with_scratch(&mut self.fft_in, &mut self.spectrum, &mut self.scratch).is_err() {
-            return frame;
+            return;
         }
 
         // Each harmonic of the detected pitch: its phase from the spectral
@@ -335,10 +369,11 @@ impl Resynth {
             if lo >= hi {
                 break;
             }
-            let mut peak = lo;
+            let (mut peak, mut peak_power) = (lo, self.spectrum[lo].norm_sqr());
             for b in lo..=hi {
-                if self.spectrum[b].norm_sqr() > self.spectrum[peak].norm_sqr() {
-                    peak = b;
+                let power = self.spectrum[b].norm_sqr();
+                if power > peak_power {
+                    (peak, peak_power) = (b, power);
                 }
             }
             let band_lo = (((k as f32 - 0.5) * p.f_in / bin_hz).ceil().max(1.0)) as usize;
@@ -349,7 +384,7 @@ impl Resynth {
             k += 1;
         }
         if self.measured.is_empty() {
-            return frame;
+            return;
         }
 
         // Rebuild at the target pitch: level from the envelope at the new
@@ -381,7 +416,7 @@ impl Resynth {
         }
         frame.voiced = true;
         frame.f_out = p.f_out;
-        frame
+        frame.harmonics = count;
     }
 
     pub fn process(&mut self, x: f32) -> f32 {
@@ -390,8 +425,10 @@ impl Resynth {
         let t = self.n - 1 - self.latency as i64;
 
         if self.frame_pos == 0 {
-            self.current = std::mem::replace(&mut self.next, Frame::silent());
-            self.next = self.analyse(t + self.hop as i64);
+            std::mem::swap(&mut self.current, &mut self.next);
+            let mut next = std::mem::take(&mut self.next);
+            self.analyse(t + self.hop as i64, &mut next);
+            self.next = next;
             let hop = self.hop as f32;
             for h in 0..MAX_HARMONICS {
                 let (a0, a1) = (self.current.amps[h], self.next.amps[h]);
@@ -402,8 +439,9 @@ impl Resynth {
                 let p0 = if a0 > 0.0 { self.current.phases[h] } else { self.next.phases[h] };
                 let p1 = if a1 > 0.0 { self.next.phases[h] } else { p0 };
                 let delta = (p1 - p0 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                self.rel_phasor[h] = Complex::from_polar(1.0, p0);
-                self.rel_step[h] = Complex::from_polar(1.0, delta / hop);
+                let (u, r) = (Complex::from_polar(1.0, p0), Complex::from_polar(1.0, delta / hop));
+                (self.rel_re[h], self.rel_im[h]) = (u.re, u.im);
+                (self.step_re[h], self.step_im[h]) = (r.re, r.im);
             }
         }
         let alpha = self.frame_pos as f32 / self.hop as f32;
@@ -426,18 +464,35 @@ impl Resynth {
             self.phase = (self.phase + (f_out / self.sample_rate) as f64).fract();
             let theta = std::f64::consts::TAU * self.phase;
             let step = Complex::new(theta.cos() as f32, theta.sin() as f32);
-            let mut z = step;
-            for h in 0..MAX_HARMONICS {
-                let (a0, a1) = (cur.amps[h], next.amps[h]);
-                if a0 == 0.0 && a1 == 0.0 {
-                    break;
+            // Harmonic h's phasor is step^(h+1). Built as one chain, each
+            // multiplication waits for the one before; four chains a quarter
+            // as long (h, h+4, h+8, …, each stepping by step^4) let the
+            // processor work on four at once.
+            let step2 = step * step;
+            let step4 = step2 * step2;
+            let step3 = step2 * step;
+            let (mut zr, mut zi) = ([step.re, step2.re, step3.re, step4.re], [step.im, step2.im, step3.im, step4.im]);
+            let (s4r, s4i) = (step4.re, step4.im);
+            // Whole blocks of four: amplitudes past the frame's harmonics are
+            // zero, so the padding adds nothing, and no branch is needed.
+            let count = (cur.harmonics.max(next.harmonics) + 3) & !3;
+            let mut sums = [0.0f32; 4];
+            for b in (0..count).step_by(4) {
+                let (a0, a1) = (&cur.amps[b..b + 4], &next.amps[b..b + 4]);
+                let (ur, ui) = (&mut self.rel_re[b..b + 4], &mut self.rel_im[b..b + 4]);
+                let (sr, si) = (&self.step_re[b..b + 4], &self.step_im[b..b + 4]);
+                for l in 0..4 {
+                    let amp = a0[l] + (a1[l] - a0[l]) * alpha;
+                    let (re, im) = (ur[l], ui[l]);
+                    sums[l] += amp * (re * zr[l] - im * zi[l]);
+                    ur[l] = re * sr[l] - im * si[l];
+                    ui[l] = re * si[l] + im * sr[l];
+                    let (r, i) = (zr[l], zi[l]);
+                    zr[l] = r * s4r - i * s4i;
+                    zi[l] = r * s4i + i * s4r;
                 }
-                let amp = a0 + (a1 - a0) * alpha;
-                let u = self.rel_phasor[h];
-                harmonic += amp * (u.re * z.re - u.im * z.im);
-                self.rel_phasor[h] = u * self.rel_step[h];
-                z *= step;
             }
+            harmonic = (sums[0] + sums[1]) + (sums[2] + sums[3]);
         }
 
         let target = match (cur.voiced, next.voiced) {

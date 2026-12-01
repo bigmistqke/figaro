@@ -50,11 +50,20 @@ fn popup(
         return;
     }
     scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    // under the anchor, from its left edge; from its right edge when there
+    // isn't room for it to the right
+    let (pivot, at) = if anchor.left() + min_width > WIDTH - 8.0 {
+        (Align2::RIGHT_TOP, anchor.right_bottom())
+    } else {
+        (Align2::LEFT_TOP, anchor.left_bottom())
+    };
     let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(anchor.left_bottom() + Vec2::new(0.0, 4.0))
+        .pivot(pivot)
+        .fixed_pos(at + Vec2::new(0.0, 4.0))
         .constrain(false)
         .show(ctx, |ui| {
+            design_clip(ui);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(min_width);
                 add(ui);
@@ -69,6 +78,13 @@ fn popup(
             ctx.memory_mut(|m| m.close_popup());
         }
     }
+}
+
+/// An area's clip rect starts as the window in points, which is smaller
+/// than the scaled layout in design units: without this, anything drawn
+/// past the window's width in points (the right side) is cut away.
+fn design_clip(ui: &mut egui::Ui) {
+    ui.set_clip_rect(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDTH, HEIGHT)));
 }
 
 // ---- look --------------------------------------------------------------------------------------
@@ -420,7 +436,9 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
     egui::Area::new(id).order(egui::Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(Pos2::new(WIDTH / 2.0, HEIGHT / 2.0)).constrain(false).show(
         ctx,
-        |ui| egui::Frame::window(ui.style()).show(ui, |ui| {
+        |ui| {
+            design_clip(ui);
+            egui::Frame::window(ui.style()).show(ui, |ui| {
             ui.label(egui::RichText::new("Save preset").strong());
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -458,7 +476,8 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
             if let Some(e) = &state.message {
                 ui.colored_label(Color32::LIGHT_RED, e);
             }
-        }),
+            });
+        },
     );
     if let Some(e) = error {
         state.message = Some(e);

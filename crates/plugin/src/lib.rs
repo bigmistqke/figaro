@@ -3,7 +3,7 @@
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
-use figaro_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use figaro_dsp::{CompressorSettings, Detail, Engine, Harmony, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 use std::sync::{Arc, RwLock};
@@ -75,6 +75,16 @@ pub enum DetailParam {
     High,
     Medium,
     Low,
+}
+
+/// Where the harmony voices' notes come from.
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum HarmonySourceParam {
+    /// Steps of the scale above or below the lead.
+    Scale,
+    /// The notes held on a MIDI keyboard.
+    #[name = "MIDI"]
+    Midi,
 }
 
 /// What the tuning follows when no MIDI note is held any more.
@@ -191,6 +201,37 @@ pub struct FigaroParams {
     #[id = "note_b"]
     pub note_b: BoolParam,
 
+    /// Harmony: extra voices on other notes, in the bar along the window's
+    /// bottom.
+    #[id = "harmony"]
+    pub harmony: BoolParam,
+    #[id = "harmony_source"]
+    pub harmony_source: EnumParam<HarmonySourceParam>,
+    /// Which steps of the scale have a voice (from the scale): an octave,
+    /// 6th, 5th and 3rd below, then a 3rd, 5th, 6th and octave above.
+    #[id = "harm_down8"]
+    pub harm_down8: BoolParam,
+    #[id = "harm_down6"]
+    pub harm_down6: BoolParam,
+    #[id = "harm_down5"]
+    pub harm_down5: BoolParam,
+    #[id = "harm_down3"]
+    pub harm_down3: BoolParam,
+    #[id = "harm_up3"]
+    pub harm_up3: BoolParam,
+    #[id = "harm_up5"]
+    pub harm_up5: BoolParam,
+    #[id = "harm_up6"]
+    pub harm_up6: BoolParam,
+    #[id = "harm_up8"]
+    pub harm_up8: BoolParam,
+    #[id = "blend"]
+    pub blend: FloatParam,
+    #[id = "width"]
+    pub width: FloatParam,
+    #[id = "voice_humanize"]
+    pub voice_humanize: FloatParam,
+
     /// The window's state. Not kept with the project: the window has one
     /// fixed size, and a size saved by an older version would crop it.
     pub editor_state: Arc<EguiState>,
@@ -201,6 +242,20 @@ pub struct FigaroParams {
 
 impl FigaroParams {
     /// The Note parameters, C first.
+    /// The harmony steps, in the order of `figaro_dsp::harmony::STEPS`.
+    pub fn harmony_steps(&self) -> [&BoolParam; 8] {
+        [
+            &self.harm_down8,
+            &self.harm_down6,
+            &self.harm_down5,
+            &self.harm_down3,
+            &self.harm_up3,
+            &self.harm_up5,
+            &self.harm_up6,
+            &self.harm_up8,
+        ]
+    }
+
     pub fn notes(&self) -> [&BoolParam; 12] {
         [
             &self.note_c,
@@ -333,6 +388,19 @@ impl Default for FigaroParams {
             note_a: BoolParam::new("Note A", false),
             note_as: BoolParam::new("Note A#", false),
             note_b: BoolParam::new("Note B", false),
+            harmony: BoolParam::new("Harmony", false),
+            harmony_source: EnumParam::new("Harmony Source", HarmonySourceParam::Scale),
+            harm_down8: BoolParam::new("Harmony Octave Below", false),
+            harm_down6: BoolParam::new("Harmony 6th Below", false),
+            harm_down5: BoolParam::new("Harmony 5th Below", false),
+            harm_down3: BoolParam::new("Harmony 3rd Below", false),
+            harm_up3: BoolParam::new("Harmony 3rd Above", true),
+            harm_up5: BoolParam::new("Harmony 5th Above", false),
+            harm_up6: BoolParam::new("Harmony 6th Above", false),
+            harm_up8: BoolParam::new("Harmony Octave Above", false),
+            blend: percent("Blend", Harmony::default().blend),
+            width: percent("Width", Harmony::default().width),
+            voice_humanize: percent("Voice Humanize", Harmony::default().humanize),
             editor_state: editor::default_state(),
             preset_name: Arc::new(RwLock::new("Default".into())),
         }
@@ -353,6 +421,8 @@ pub struct Figaro {
     /// The pitch classes MIDI tunes to right now (bit 0 = C), 0 when the
     /// scale is in charge: written by the audio thread, read by the window.
     midi_notes: Arc<AtomicU16>,
+    /// The harmony voices' notes as pitch classes (bit 0 = C), for the window.
+    voices: Arc<AtomicU16>,
 }
 
 impl Default for Figaro {
@@ -364,14 +434,15 @@ impl Default for Figaro {
             held: [false; 128],
             last_held: 0,
             midi_notes: Arc::new(AtomicU16::new(0)),
+            voices: Arc::new(AtomicU16::new(0)),
         }
     }
 }
 
 impl Figaro {
-    /// `midi`: the exact notes MIDI tunes to (bit `n` = note `n`), or 0
-    /// for the scale.
-    fn settings(&self, midi: u128) -> Settings {
+    /// `midi`: the exact notes MIDI tunes the lead to (bit `n` = note `n`),
+    /// or 0 for the scale; `voices`: the notes MIDI gives the harmony voices.
+    fn settings(&self, midi: u128, voices: u128) -> Settings {
         let p = &self.params;
         Settings {
             mode: p.mode.value().into(),
@@ -402,6 +473,19 @@ impl Figaro {
             output_gain_db: p.output_gain.value(),
             limiter: p.limiter.value(),
             limiter_db: p.ceiling.value(),
+            harmony: {
+                let from_midi = p.harmony_source.value() == HarmonySourceParam::Midi;
+                let steps = p.harmony_steps().iter().enumerate().fold(0u8, |m, (i, b)| if b.value() { m | (1 << i) } else { m });
+                Harmony {
+                    on: p.harmony.value(),
+                    // from MIDI with nothing held: no voices
+                    steps: if from_midi { 0 } else { steps },
+                    midi: if from_midi { voices } else { 0 },
+                    blend: p.blend.value(),
+                    width: p.width.value(),
+                    humanize: p.voice_humanize.value(),
+                }
+            },
         }
     }
 }
@@ -436,7 +520,7 @@ impl Plugin for Figaro {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        editor::create(self.params.clone(), self.sung.clone(), self.midi_notes.clone())
+        editor::create(self.params.clone(), self.sung.clone(), self.midi_notes.clone(), self.voices.clone())
     }
 
     fn initialize(
@@ -483,22 +567,35 @@ impl Plugin for Figaro {
             (0, MidiReleaseParam::Scale) => 0,
             (held, _) => held,
         };
-        self.midi_notes.store(if midi == 0 { 0 } else { Scale::Exact(midi).notes(0) }, Ordering::Relaxed);
+        // With harmony from MIDI, the notes are the voices' and the lead
+        // keeps to the scale.
+        let to_voices = self.params.harmony.value() && self.params.harmony_source.value() == HarmonySourceParam::Midi;
+        let (lead_midi, voice_midi) = if to_voices { (0, midi) } else { (midi, 0) };
+        self.midi_notes.store(if lead_midi == 0 { 0 } else { Scale::Exact(lead_midi).notes(0) }, Ordering::Relaxed);
 
-        let settings = self.settings(midi);
+        let settings = self.settings(lead_midi, voice_midi);
         self.engine.set_settings(settings);
 
-        // Vocals are mono: sum the input, process once, write to every channel.
+        // Vocals are mono: sum the input and process once. The output is the
+        // same on every channel, unless harmony spreads voices left and right.
         for mut frame in buffer.iter_samples() {
-            let channels = frame.len() as f32;
-            let x = frame.iter_mut().map(|s| *s).sum::<f32>() / channels;
-            let y = self.engine.process_sample(x);
-            for s in frame.iter_mut() {
-                *s = y;
+            let channels = frame.len();
+            let x = frame.iter_mut().map(|s| *s).sum::<f32>() / channels as f32;
+            let (l, r) = self.engine.process_stereo(x);
+            if channels == 1 {
+                *frame.get_mut(0).unwrap() = 0.5 * (l + r);
+            } else {
+                for (i, s) in frame.iter_mut().enumerate() {
+                    *s = if i == 1 { r } else { l };
+                }
             }
         }
-        let note = if self.engine.is_asleep() { None } else { self.engine.status().target_note };
+        let status = self.engine.status();
+        let awake = !self.engine.is_asleep();
+        let note = status.target_note.filter(|_| awake);
         self.sung.store(note.unwrap_or(-1), Ordering::Relaxed);
+        let voices = status.voice_notes.iter().flatten().filter(|_| awake).fold(0u16, |m, n| m | (1 << n.rem_euclid(12)));
+        self.voices.store(voices, Ordering::Relaxed);
         ProcessStatus::Normal
     }
 }

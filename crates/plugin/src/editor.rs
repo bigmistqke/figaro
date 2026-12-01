@@ -22,7 +22,9 @@ use std::time::Duration;
 
 /// The layout's size, in design units: everything is placed in these.
 const WIDTH: f32 = 852.0;
-const HEIGHT: f32 = 472.0;
+const HEIGHT: f32 = 528.0;
+/// The Harmony bar along the bottom of the window.
+const BAR_H: f32 = 56.0;
 /// How big the window is drawn: design units to points. Every layer
 /// (the window, its menus and dialogs) is scaled by this, input included.
 const SCALE: f32 = 0.75;
@@ -196,7 +198,7 @@ impl State {
     }
 }
 
-pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU16>) -> Option<Box<dyn Editor>> {
+pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU16>, voices: Arc<AtomicU16>) -> Option<Box<dyn Editor>> {
     let dir = presets::preset_dir();
     let state = State { presets: presets::all(dir.as_deref()), dir, save: None, message: None };
     create_egui_editor(
@@ -224,8 +226,10 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU
                     setter,
                     sung.load(Ordering::Relaxed),
                     midi,
+                    voices.load(Ordering::Relaxed),
                 );
                 strip(ui, origin + Vec2::new(0.0, 214.0), &params, setter);
+                harmony_bar(ui, origin + Vec2::new(0.0, HEIGHT - BAR_H), &params, setter);
             });
             save_dialog(ctx, &params, state);
         },
@@ -397,10 +401,16 @@ const MENU_CONTROL_W: f32 = 168.0;
 /// A segmented switch: one box, the options side by side in equal parts,
 /// the current one lit. Returns the option clicked, if it isn't the current one.
 fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint: &str) -> Option<usize> {
-    let font = value_font(12.5);
-    let widths = vec![MENU_CONTROL_W / options.len() as f32; options.len()];
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
+    segments_in(ui, rect, options, current, id, hint, false)
+}
+
+/// A segmented switch over `rect`, faded when `dim`.
+fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, id: &str, hint: &str, dim: bool) -> Option<usize> {
+    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
+    let font = value_font(12.5);
+    let widths = vec![rect.width() / options.len() as f32; options.len()];
+    ui.painter().rect_filled(rect, 4.0, fade(theme::FIELD));
     let mut picked = None;
     let mut x = rect.left();
     for (i, (o, w)) in options.iter().zip(&widths).enumerate() {
@@ -417,20 +427,20 @@ fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint:
                 ne: if i + 1 == options.len() { 4 } else { 0 },
                 se: if i + 1 == options.len() { 4 } else { 0 },
             };
-            ui.painter().rect_filled(r, corners, theme::ACCENT);
+            ui.painter().rect_filled(r, corners, fade(theme::ACCENT));
         } else if response.hovered() {
             ui.painter().rect_filled(r, 0.0, Color32::from_white_alpha(6));
         }
         if i > 0 {
-            ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, theme::LINE));
+            ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));
         }
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *o, font.clone(), if on { theme::BG } else { theme::DIM });
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, *o, font.clone(), fade(if on { theme::BG } else { theme::DIM }));
         if response.clicked() && !on {
             picked = Some(i);
         }
         x += w;
     }
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
     picked
 }
 
@@ -706,11 +716,12 @@ fn open_outline(p: &egui::Painter, rect: Rect, r: f32, color: Color32) {
 
 /// One octave, C to B, that is the scale: keys in it are tinted and
 /// outlined, the dot marks the root (the key), the brightest key is the
-/// note the voice is tuned to now.
+/// note the voice is tuned to now, and the harmony voices' keys (`voices`,
+/// pitch classes) a step less bright.
 /// Click a key to add or remove it (the scale becomes Custom); shift-click
 /// to make it the root. While MIDI notes are the scale (`midi`, pitch
 /// classes, non-zero), it shows those and clicks do nothing.
-fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &ParamSetter, sung: i32, midi: u16) {
+fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &ParamSetter, sung: i32, midi: u16, voices: u16) {
     let notes = if midi != 0 { midi } else { shown_notes(params) };
     let root = params.key.value() as usize;
     let gap = 3.0;
@@ -758,10 +769,14 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
     let draw = |ui: &egui::Ui, rect: Rect, n: usize, black: bool| {
         let on = notes & (1 << n) != 0;
         let sung = sung_class == Some(n);
+        let voice = !sung && voices & (1 << n) != 0;
         let (base, k) = if black { (theme::BLACK_KEY, 0.30) } else { (theme::WHITE_KEY, 0.22) };
-        // the key being sung: a brighter blue than the rest of the scale
+        // the key being sung: a brighter blue than the rest of the scale;
+        // a harmony voice's, a step less bright
         let fill = if sung {
             mix(theme::ACCENT, base, 0.62)
+        } else if voice {
+            mix(theme::ACCENT, base, 0.45)
         } else if on {
             mix(theme::ACCENT, base, k)
         } else {
@@ -782,7 +797,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if sung {
+        let label = if sung || voice {
             mix(theme::ACCENT, Color32::WHITE, 0.25)
         } else if on {
             theme::ACCENT
@@ -801,6 +816,126 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
     }
 }
 
+// ---- the harmony bar ------------------------------------------------------------------------------
+
+/// The Harmony bar along the bottom: its title and on/off dot, Scale |
+/// MIDI, the steps of the scale that have a voice (from the scale), and
+/// Blend, Width and Humanize. Dimmed while off, like the Ceiling knob.
+fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
+    ui.painter().line_segment([o, o + Vec2::new(WIDTH, 0.0)], Stroke::new(1.0_f32, theme::LINE));
+    let mid = o.y + BAR_H / 2.0;
+    let on = params.harmony.value();
+    let dim = !on;
+    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
+
+    // title and dot, as the Limiter's
+    let t = spaced(ui, "HARMONY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x + 16.0, mid), Align2::LEFT_CENTER);
+    let dot = Pos2::new(t.right() + 15.0, mid);
+    let dot_response = ui
+        .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(if on { "Harmony on" } else { "Harmony off" });
+    if on {
+        ui.painter().circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
+        ui.painter().circle_filled(dot, DOT_R, theme::ACCENT);
+    } else {
+        ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
+    }
+    if dot_response.clicked() {
+        setter.begin_set_parameter(&params.harmony);
+        setter.set_parameter(&params.harmony, !on);
+        setter.end_set_parameter(&params.harmony);
+    }
+
+    // where the notes come from
+    let source = Rect::from_min_size(Pos2::new(t.right() + 40.0, mid - 14.0), Vec2::new(110.0, 28.0));
+    let from_midi = params.harmony_source.value() == crate::HarmonySourceParam::Midi;
+    let hint = "Scale: voices on steps of the scale around the sung note. MIDI: a voice on every note held.";
+    if let Some(i) = segments_in(ui, source, &["Scale", "MIDI"], from_midi as usize, "harmony-source", hint, dim) {
+        set_normalized(setter, &params.harmony_source, i as f32);
+    }
+
+    // the steps: an octave, 6th, 5th, 3rd below | the sung note | 3rd, 5th, 6th, octave above
+    if !from_midi {
+        const NAMES: [&str; 8] = ["8", "6", "5", "3", "3", "5", "6", "8"];
+        const HINTS: [&str; 8] = [
+            "An octave below",
+            "A 6th below",
+            "A 5th below",
+            "A 3rd below",
+            "A 3rd above",
+            "A 5th above",
+            "A 6th above",
+            "An octave above",
+        ];
+        let (w, gap, h) = (29.0, 3.0, 28.0);
+        let mut x = source.right() + 22.0;
+        for (i, (step, name)) in params.harmony_steps().into_iter().zip(NAMES).enumerate() {
+            if i == 4 {
+                // the sung note, between the two halves
+                let stem = Rect::from_min_size(Pos2::new(x + 6.0 - gap, mid - h / 2.0), Vec2::new(6.0, h));
+                ui.painter().rect_filled(stem, 3.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
+                x += 6.0 + 6.0 + 9.0 - gap;
+            }
+            let cell = Rect::from_min_size(Pos2::new(x, mid - h / 2.0), Vec2::new(w, h));
+            let lit = step.value();
+            let response = ui
+                .interact(cell, ui.id().with(("step", i)), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(HINTS[i]);
+            let p = ui.painter();
+            p.rect_filled(cell, 4.0, fade(if lit { mix(theme::ACCENT, theme::WHITE_KEY, 0.45) } else { theme::FIELD }));
+            if response.hovered() && !lit {
+                p.rect_filled(cell, 4.0, Color32::from_white_alpha(6));
+            }
+            p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
+            let color = if lit { mix(theme::ACCENT, Color32::WHITE, 0.25) } else { theme::DIM };
+            p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), fade(color));
+            if response.clicked() {
+                setter.begin_set_parameter(step);
+                setter.set_parameter(step, !lit);
+                setter.end_set_parameter(step);
+            }
+            x += w + gap;
+        }
+    }
+
+    // Blend, Width, Humanize: small knobs at the right
+    let x = o.x + WIDTH - 16.0 - 3.0 * 100.0 + 8.0;
+    small_knob(ui, Pos2::new(x, mid), &params.blend, "Blend", setter, dim);
+    small_knob(ui, Pos2::new(x + 100.0, mid), &params.width, "Width", setter, dim);
+    small_knob(ui, Pos2::new(x + 200.0, mid), &params.voice_humanize, "Humanize", setter, dim);
+}
+
+/// A small knob for the bar: a 26-unit arc at `left_mid`, its value and
+/// label beside it. Handled like the big knobs.
+fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
+    let r = 13.0;
+    let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - 18.0), Vec2::new(92.0, 36.0));
+    turn(ui, rect, ui.id().with(("small-knob", label)), param, setter);
+
+    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
+    let v = param.unmodulated_normalized_value();
+    let c = Pos2::new(left_mid.x + r, left_mid.y);
+    let (start, span) = (std::f32::consts::PI * 0.75, std::f32::consts::PI * 1.5);
+    let arc = |from: f32, to: f32| -> Vec<Pos2> {
+        (0..=24).map(|i| from + (to - from) * i as f32 / 24.0).map(|a| c + Vec2::angled(a) * r).collect()
+    };
+    let p = ui.painter();
+    p.add(Shape::line(arc(start, start + span), Stroke::new(3.0_f32, fade(theme::LINE))));
+    if v > 0.001 {
+        p.add(Shape::line(arc(start, start + span * v), Stroke::new(3.0_f32, fade(theme::ACCENT))));
+    }
+    p.circle_filled(c, r - 6.0, fade(theme::KNOB_FACE));
+    let a = start + span * v;
+    p.line_segment([c + Vec2::angled(a) * (r - 11.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
+
+    let x = left_mid.x + 2.0 * r + 9.0;
+    let value = param.normalized_value_to_string(v, true);
+    p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), fade(theme::TEXT));
+    spaced(ui, &label.to_uppercase(), label_font(10.5), fade(theme::DIM), 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
+}
+
 // ---- the strip of knobs ------------------------------------------------------------------------
 
 /// Column widths, as in the design: Tuning, Tone, Dynamics, Output,
@@ -817,7 +952,7 @@ const KNOB_H: f32 = 96.0;
 const ROW_GAP: f32 = 10.0;
 
 fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
-    let height = HEIGHT - (o.y - ui.max_rect().top());
+    let height = HEIGHT - BAR_H - (o.y - ui.max_rect().top());
     let pad = 14.0;
     let mut widths = COLUMNS;
     let limiter_w = pad + title_width(ui, "Limiter") + DOT_SPACE + 2.0 * DOT_R + DOT_SPACE;
@@ -903,7 +1038,13 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
 /// value), shift-drag for fine steps, double-click for the default.
 fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
     let rect = Rect::from_min_size(Pos2::new(top_centre.x - KNOB_W / 2.0, top_centre.y), Vec2::new(KNOB_W, KNOB_H));
-    let id = ui.id().with(("knob", label));
+    turn(ui, rect, ui.id().with(("knob", label)), param, setter);
+    paint_knob(ui, top_centre, param, label, dim);
+}
+
+/// A knob's handling over `rect`: dragged up and down, shift for fine
+/// steps, double-click for the default.
+fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter) {
     let response = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
 
     if response.double_clicked() {
@@ -927,7 +1068,9 @@ fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, s
             ui.memory_mut(|m| m.data.remove::<f32>(id));
         }
     }
+}
 
+fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool) {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
     let size = 56.0;

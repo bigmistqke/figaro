@@ -13,6 +13,8 @@ tuned sound; the Tuning controls loosen it up.
 - **Two modes.** *Grain* shifts the real voice and keeps its breath and
   texture. *Vocoder* rebuilds it from pure harmonics: smoother, more
   synthetic.
+- **Harmony.** Extra voices that sing along on other notes: steps of the
+  scale around the sung note, or the notes held on a MIDI keyboard.
 - **After the tuning:** gate, consonant softener, compressor, output gain
   and limiter.
 - **Presets** save only the groups you pick, so one without Key leaves
@@ -55,6 +57,13 @@ memory, so restart the DAW to hear a new version.
   keyboard shows them. What happens when they're released (keep the last notes, or go
   back to the scale) is in the **···** menu. In Ableton Live, set a MIDI
   track's *MIDI To* to the vocal track and choose Figaro.
+- **Harmony** (the bar along the bottom, switched with its dot). With
+  *Scale*, click the steps that get a voice: a 3rd, 5th, 6th or octave
+  below or above the sung note, following the scale. With *MIDI*, every
+  note held sings a voice (routed as for MIDI above), and the lead keeps
+  to the scale. *Blend* sets the lead against the voices, *Width* spreads
+  them left and right, *Humanize* makes them sound like several singers.
+  Up to four voices.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %
   is a hard snap); *Retune* how fast; *Natural*, *Humanize*, *Flex* and
   *Vibrato* let more of the singer's own movement through.

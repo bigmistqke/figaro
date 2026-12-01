@@ -23,10 +23,11 @@ pub enum Group {
     Tone,
     Dynamics,
     Output,
+    Harmony,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Key, Group::Tuning, Group::Tone, Group::Dynamics, Group::Output];
+    pub const ALL: [Group; 6] = [Group::Key, Group::Tuning, Group::Tone, Group::Dynamics, Group::Output, Group::Harmony];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl Group {
             Group::Tone => "Tone",
             Group::Dynamics => "Dynamics",
             Group::Output => "Output",
+            Group::Harmony => "Harmony",
         }
     }
 
@@ -49,6 +51,10 @@ impl Group {
             Group::Tone => &["gate", "smooth", "consonants"],
             Group::Dynamics => &["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup"],
             Group::Output => &["mix", "out", "limit", "ceiling"],
+            Group::Harmony => &[
+                "harmony", "harmony_source", "harm_down8", "harm_down6", "harm_down5", "harm_down3", "harm_up3",
+                "harm_up5", "harm_up6", "harm_up8", "blend", "width", "voice_humanize",
+            ],
         }
     }
 

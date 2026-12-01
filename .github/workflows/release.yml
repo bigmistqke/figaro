@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             name: macos
             bundle: bundle-universal
             targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -31,7 +31,7 @@ jobs:
             targets: ''
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |

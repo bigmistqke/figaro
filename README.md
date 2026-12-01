@@ -1,11 +1,8 @@
 # Figaro
 
-Figaro is a VST3 and CLAP plugin for macOS, Windows and Linux that
-corrects the pitch of a vocal. It finds the note being sung, picks the
-nearest note in the chosen scale, and shifts the voice onto it. At its
-default settings the correction is instant and covers 90 % of the
-distance to the note, which gives the hard, robotic tuned-vocal sound; the
-Tuning controls make it slower and lighter for a more natural result.
+Figaro is a vocal pitch corrector for macOS, Windows and Linux (VST3 and
+CLAP). By default it snaps every note hard onto the scale, for the robotic
+tuned sound; the Tuning controls loosen it up.
 
 <p align="center">
   <img src="docs/figaro.png" alt="Figaro's window: a preset bar, the scale on a keyboard, and the Tuning, Tone, Dynamics, Output and Limiter controls" width="685">

@@ -396,15 +396,16 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
     response.on_hover_text(hint);
 }
 
-/// A segmented switch: one box, the options side by side, the current one
-/// lit. Returns the option clicked, if it isn't the current one.
+/// Width of every control in the ··· menu: they line up in one column, and
+/// a switch's options share it equally.
+const MENU_CONTROL_W: f32 = 168.0;
+
+/// A segmented switch: one box, the options side by side in equal parts,
+/// the current one lit. Returns the option clicked, if it isn't the current one.
 fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint: &str) -> Option<usize> {
     let font = value_font(12.5);
-    let widths: Vec<f32> = options
-        .iter()
-        .map(|o| ui.fonts(|f| f.layout_no_wrap(o.to_string(), font.clone(), theme::TEXT).size().x) + 20.0)
-        .collect();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(widths.iter().sum(), 26.0), Sense::hover());
+    let widths = vec![MENU_CONTROL_W / options.len() as f32; options.len()];
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, theme::FIELD);
     let mut picked = None;
     let mut x = rect.left();
@@ -441,7 +442,7 @@ fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint:
 
 /// ◀ value ▶ in a box; returns -1 or 1 when an arrow is clicked, else 0.
 fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 26.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
     ui.painter().rect_filled(rect, 4.0, theme::FIELD);
     ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, value_font(12.5), theme::TEXT);

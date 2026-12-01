@@ -912,8 +912,9 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         }
     }
 
-    // Blend, Width, Humanize: small knobs on the strip's grid, each centred
-    // under a knob above it: Makeup's (Dynamics' last), Mix's, Ceiling's
+    // Humanize, Blend, Width: small knobs on the strip's grid, each centred
+    // under a knob above it: Makeup's (Dynamics' last), Mix's, Ceiling's.
+    // Humanize, the widest, has the widest column.
     let widths = column_widths(ui);
     let left = |i: usize| o.x + widths[..i].iter().sum::<f32>();
     let centres = [
@@ -921,7 +922,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         left(3) + widths[3] / 2.0,
         left(4) + widths[4] / 2.0,
     ];
-    for ((centre, param), label) in centres.into_iter().zip([&params.blend, &params.width, &params.voice_humanize]).zip(["Blend", "Width", "Humanize"]) {
+    for ((centre, param), label) in centres.into_iter().zip([&params.voice_humanize, &params.blend, &params.width]).zip(["Humanize", "Blend", "Width"]) {
         let w = small_knob_width(ui, label);
         small_knob(ui, Pos2::new(centre - w / 2.0, mid), param, label, setter, dim);
     }

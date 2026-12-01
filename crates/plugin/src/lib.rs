@@ -347,11 +347,11 @@ pub struct Figaro {
     sung: Arc<AtomicI32>,
     /// MIDI notes held now, by note number.
     held: [bool; 128],
-    /// The pitch classes of the last MIDI notes held (bit 0 = C), kept after
-    /// they're released for MIDI Release's "Keep the last notes".
-    last_held: u16,
-    /// The pitch classes MIDI tunes to right now, 0 when the scale is in
-    /// charge: written by the audio thread, read by the window.
+    /// The last MIDI notes held (bit `n` = note `n`), kept after they're
+    /// released for MIDI Release's "Keep the last notes".
+    last_held: u128,
+    /// The pitch classes MIDI tunes to right now (bit 0 = C), 0 when the
+    /// scale is in charge: written by the audio thread, read by the window.
     midi_notes: Arc<AtomicU16>,
 }
 
@@ -369,15 +369,16 @@ impl Default for Figaro {
 }
 
 impl Figaro {
-    /// `midi`: the pitch classes MIDI notes tune to, or 0 for the scale.
-    fn settings(&self, midi: u16) -> Settings {
+    /// `midi`: the exact notes MIDI tunes to (bit `n` = note `n`), or 0
+    /// for the scale.
+    fn settings(&self, midi: u128) -> Settings {
         let p = &self.params;
         Settings {
             mode: p.mode.value().into(),
             detail: p.detail.value().into(),
             key: p.key.value() as u8,
             scale: match p.scale.value() {
-                _ if midi != 0 => Scale::Custom(midi),
+                _ if midi != 0 => Scale::Exact(midi),
                 ScaleParam::Custom => Scale::Custom(self.params.custom_notes()),
                 named => named.into(),
             },
@@ -464,7 +465,8 @@ impl Plugin for Figaro {
         if self.engine.set_lookahead_ms(self.params.lookahead.value()) {
             context.set_latency_samples(self.engine.latency() as u32);
         }
-        // MIDI notes, read once per block: held notes become the scale.
+        // MIDI notes, read once per block: the held notes, octave and all,
+        // become the scale.
         while let Some(event) = context.next_event() {
             match event {
                 NoteEvent::NoteOn { note, velocity, .. } => self.held[note as usize] = velocity > 0.0,
@@ -472,7 +474,7 @@ impl Plugin for Figaro {
                 _ => {}
             }
         }
-        let held = (0..128).filter(|&n| self.held[n]).fold(0u16, |m, n| m | (1 << (n % 12)));
+        let held = (0..128).filter(|&n| self.held[n]).fold(0u128, |m, n| m | (1 << n));
         if held != 0 {
             self.last_held = held;
         }
@@ -481,7 +483,7 @@ impl Plugin for Figaro {
             (0, MidiReleaseParam::Scale) => 0,
             (held, _) => held,
         };
-        self.midi_notes.store(midi, Ordering::Relaxed);
+        self.midi_notes.store(if midi == 0 { 0 } else { Scale::Exact(midi).notes(0) }, Ordering::Relaxed);
 
         let settings = self.settings(midi);
         self.engine.set_settings(settings);

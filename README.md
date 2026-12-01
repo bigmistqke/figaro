@@ -51,8 +51,8 @@ memory, so restart the DAW to hear a new version.
   add or remove notes (the scale becomes *Custom*); shift-click a key to
   make it the root. The note your voice is being tuned to lights up.
 - **MIDI.** Play notes into Figaro and the voice tunes to the notes held
-  instead of the scale, in whichever octave is nearest; the keyboard shows
-  them. What happens when they're released (keep the last notes, or go
+  instead of the scale, at exactly the pitch played (octave included); the
+  keyboard shows them. What happens when they're released (keep the last notes, or go
   back to the scale) is in the **···** menu. In Ableton Live, set a MIDI
   track's *MIDI To* to the vocal track and choose Figaro.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %

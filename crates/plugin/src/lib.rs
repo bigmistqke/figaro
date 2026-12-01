@@ -6,6 +6,8 @@ use snaptune_dsp::{CompressorSettings, Engine, Mode, Scale, Settings, DEFAULT_LO
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+pub mod presets;
+
 #[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Key {
     C,

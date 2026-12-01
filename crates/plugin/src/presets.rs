@@ -1,0 +1,301 @@
+//! Presets: named sets of control values. A preset holds the controls of the
+//! groups it was saved with, and loading it changes only those, so a preset
+//! saved without the Key group leaves the key and scale alone.
+//!
+//! Built-in presets come from code; the user's are JSON files in a folder
+//! every host shares (`preset_dir`). Values are stored as plain values (dB,
+//! ms, percent as 0..1, an enum as its index), keyed by parameter id, so a
+//! preset survives a change to a control's range.
+
+use crate::SnaptuneParams;
+use nih_plug::prelude::{ParamPtr, Params};
+use serde::{Deserialize, Serialize};
+use snaptune_dsp::{CompressorSettings, Settings};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The parts of the plugin a preset can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Group {
+    Key,
+    Tuning,
+    Tone,
+    Dynamics,
+    Output,
+}
+
+impl Group {
+    pub const ALL: [Group; 5] = [Group::Key, Group::Tuning, Group::Tone, Group::Dynamics, Group::Output];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Key => "Key",
+            Group::Tuning => "Tuning",
+            Group::Tone => "Tone",
+            Group::Dynamics => "Dynamics",
+            Group::Output => "Output",
+        }
+    }
+
+    /// The parameter ids in this group, in the order the editor shows them.
+    pub fn ids(self) -> &'static [&'static str] {
+        match self {
+            Group::Key => &["key", "scale"],
+            Group::Tuning => &["mode", "retune", "amount", "natural", "humanize", "flex", "vibrato"],
+            Group::Tone => &["gate", "smooth", "consonants"],
+            Group::Dynamics => &["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup"],
+            Group::Output => &["mix", "out", "limit", "ceiling"],
+        }
+    }
+
+    pub fn of(id: &str) -> Option<Group> {
+        Group::ALL.into_iter().find(|g| g.ids().contains(&id))
+    }
+}
+
+/// Parameters no preset holds: lookahead changes the plugin's latency, which
+/// a host should not see jump when a preset is picked.
+pub const NOT_IN_PRESETS: &[&str] = &["lookahead"];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    /// Plain values by parameter id.
+    pub values: BTreeMap<String, f32>,
+    /// Built-in: comes with the plugin, can't be overwritten or deleted.
+    #[serde(skip)]
+    pub builtin: bool,
+}
+
+impl Preset {
+    /// The groups this preset holds a value for.
+    pub fn groups(&self) -> Vec<Group> {
+        Group::ALL.into_iter().filter(|g| g.ids().iter().any(|id| self.values.contains_key(*id))).collect()
+    }
+
+    /// The current values of `groups`' controls.
+    pub fn capture(name: &str, params: &SnaptuneParams, groups: &[Group]) -> Preset {
+        let values = params
+            .param_map()
+            .into_iter()
+            .filter(|(id, _, _)| Group::of(id).is_some_and(|g| groups.contains(&g)))
+            .map(|(id, ptr, _)| (id, unsafe { ptr.unmodulated_plain_value() }))
+            .collect();
+        Preset { name: name.to_string(), values, builtin: false }
+    }
+
+    /// What loading this preset sets: each control it holds, with its new
+    /// normalized value. Ids the plugin no longer has are skipped.
+    pub fn changes(&self, params: &SnaptuneParams) -> Vec<(ParamPtr, f32)> {
+        params
+            .param_map()
+            .into_iter()
+            .filter_map(|(id, ptr, _)| {
+                let plain = *self.values.get(&id)?;
+                Some((ptr, unsafe { ptr.preview_normalized(plain) }))
+            })
+            .collect()
+    }
+}
+
+// ---- built-in presets ----------------------------------------------------------------------------
+
+fn values(pairs: &[(&str, f32)]) -> BTreeMap<String, f32> {
+    pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect()
+}
+
+fn sound(name: &str, s: &Settings) -> Preset {
+    let c = &s.compressor;
+    Preset {
+        name: name.into(),
+        values: values(&[
+            ("mode", 0.0),
+            ("retune", s.retune_ms),
+            ("amount", s.amount),
+            ("natural", s.naturalness),
+            ("humanize", s.humanize),
+            ("flex", s.flex),
+            ("vibrato", s.vibrato),
+            ("gate", s.gate_db),
+            ("smooth", s.smooth),
+            ("consonants", s.consonants_db),
+            ("comp_thresh", c.threshold_db),
+            ("comp_ratio", c.ratio),
+            ("comp_attack", c.attack_ms),
+            ("comp_release", c.release_ms),
+            ("comp_makeup", c.makeup_db),
+            ("mix", s.mix),
+            ("out", s.output_gain_db),
+            ("limit", if s.limiter { 1.0 } else { 0.0 }),
+            ("ceiling", s.limiter_db),
+        ]),
+        builtin: true,
+    }
+}
+
+/// The presets that come with the plugin. None holds the Key group.
+pub fn builtin() -> Vec<Preset> {
+    let punchy = Settings::default();
+    // The compressor the reference's saved state lists: gentle and slow, so the
+    // level moves more from syllable to syllable.
+    let gentle = Settings {
+        compressor: CompressorSettings {
+            threshold_db: -19.0,
+            ratio: 1.5,
+            attack_ms: 141.0,
+            release_ms: 345.0,
+            makeup_db: 2.0,
+        },
+        ..punchy
+    };
+    let tuning = |name: &str, pairs: &[(&str, f32)]| Preset { name: name.into(), values: values(pairs), builtin: true };
+    vec![
+        sound("Punchy", &punchy),
+        sound("Gentle", &gentle),
+        // Only the Tuning group: every note snapped at once, fully.
+        tuning(
+            "Hard tune",
+            &[("mode", 0.0), ("retune", 0.0), ("amount", 1.0), ("natural", 0.0), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],
+        ),
+        // Only the Tuning group: slower and looser, slides and vibrato kept.
+        tuning(
+            "Natural",
+            &[("mode", 0.0), ("retune", 60.0), ("amount", 0.75), ("natural", 0.6), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],
+        ),
+    ]
+}
+
+// ---- the user's presets --------------------------------------------------------------------------
+
+/// Where the user's presets live, shared by every host.
+pub fn preset_dir() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    Some(if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Snaptune/Presets")
+    } else {
+        home.join(".config/snaptune/presets")
+    })
+}
+
+/// A file name for a preset name: letters, digits, spaces, `-` and `_` kept.
+fn file_name(name: &str) -> String {
+    let clean: String =
+        name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '_' }).collect();
+    format!("{}.json", clean.trim())
+}
+
+/// The user's presets in `dir`, by name. Files that don't parse are skipped.
+pub fn load_user(dir: &Path) -> Vec<Preset> {
+    let mut presets: Vec<Preset> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok())
+        .collect();
+    presets.sort_by_key(|p: &Preset| p.name.to_lowercase());
+    presets
+}
+
+pub fn save_user(dir: &Path, preset: &Preset) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(file_name(&preset.name));
+    let json = serde_json::to_string_pretty(preset).map_err(std::io::Error::other)?;
+    std::fs::write(&path, json + "\n")?;
+    Ok(path)
+}
+
+pub fn delete_user(dir: &Path, name: &str) -> std::io::Result<()> {
+    std::fs::remove_file(dir.join(file_name(name)))
+}
+
+/// Built-in presets first, then the user's; a user preset named like a
+/// built-in one is left out, since saving under those names is refused.
+pub fn all(dir: Option<&Path>) -> Vec<Preset> {
+    let mut presets = builtin();
+    let user = dir.map(load_user).unwrap_or_default();
+    presets.extend(user.into_iter().filter(|p| !builtin().iter().any(|b| b.name.eq_ignore_ascii_case(&p.name))));
+    presets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_parameter_is_in_one_group_or_kept_out_on_purpose() {
+        let params = SnaptuneParams::default();
+        for (id, _, _) in params.param_map() {
+            let groups = Group::ALL.iter().filter(|g| g.ids().contains(&id.as_str())).count();
+            if NOT_IN_PRESETS.contains(&id.as_str()) {
+                assert_eq!(groups, 0, "{id} is kept out of presets but sits in a group");
+            } else {
+                assert_eq!(groups, 1, "{id} is in {groups} groups: add it to exactly one, or to NOT_IN_PRESETS");
+            }
+        }
+        // and no group names an id the plugin doesn't have
+        let ids: Vec<String> = params.param_map().into_iter().map(|(id, _, _)| id).collect();
+        for g in Group::ALL {
+            for id in g.ids() {
+                assert!(ids.iter().any(|i| i == id), "group {g:?} names {id}, which no parameter has");
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_presets_hold_valid_values_and_never_the_key() {
+        let params = SnaptuneParams::default();
+        for p in builtin() {
+            assert!(!p.groups().contains(&Group::Key), "{} changes the key", p.name);
+            let changes = p.changes(&params);
+            assert_eq!(changes.len(), p.values.len(), "{} names an unknown parameter", p.name);
+            for (ptr, normalized) in changes {
+                let name = unsafe { ptr.name() }.to_string();
+                assert!((0.0..=1.0).contains(&normalized), "{}: {name} out of range", p.name);
+                let back = unsafe { ptr.preview_plain(normalized) };
+                let id = params.param_map().into_iter().find(|(_, q, _)| *q == ptr).unwrap().0;
+                let want = p.values[&id];
+                assert!((back - want).abs() <= 0.05 * want.abs().max(1.0), "{}: {name} {want} comes back as {back}", p.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_punchy_preset_is_the_default_sound() {
+        let params = SnaptuneParams::default();
+        let current = Preset::capture("now", &params, &[Group::Tuning, Group::Tone, Group::Dynamics, Group::Output]);
+        let punchy = builtin().into_iter().find(|p| p.name == "Punchy").unwrap();
+        for (id, v) in &punchy.values {
+            assert!((current.values[id] - v).abs() < 1e-3, "{id}: default {} but Punchy preset {v}", current.values[id]);
+        }
+    }
+
+    #[test]
+    fn capture_holds_only_the_chosen_groups() {
+        let params = SnaptuneParams::default();
+        let p = Preset::capture("x", &params, &[Group::Dynamics]);
+        assert_eq!(p.groups(), vec![Group::Dynamics]);
+        assert_eq!(p.values.len(), Group::Dynamics.ids().len());
+    }
+
+    #[test]
+    fn user_presets_round_trip_through_files() {
+        let dir = std::env::temp_dir().join(format!("snaptune-presets-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let params = SnaptuneParams::default();
+        let p = Preset::capture("My: ambient/1", &params, &[Group::Tone, Group::Output]);
+        let path = save_user(&dir, &p).unwrap();
+        assert_eq!(path.file_name().unwrap(), "My_ ambient_1.json");
+        let loaded = load_user(&dir);
+        assert_eq!(loaded, vec![p.clone()]);
+        // a user file with a built-in name doesn't shadow the built-in one
+        save_user(&dir, &Preset { name: "punchy".into(), ..p.clone() }).unwrap();
+        let names: Vec<String> = all(Some(&dir)).into_iter().map(|p| p.name).collect();
+        assert_eq!(names, vec!["Punchy", "Gentle", "Hard tune", "Natural", "My: ambient/1"]);
+        delete_user(&dir, "My: ambient/1").unwrap();
+        delete_user(&dir, "punchy").unwrap();
+        assert!(load_user(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

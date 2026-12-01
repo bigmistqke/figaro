@@ -912,11 +912,29 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         }
     }
 
-    // Blend, Width, Humanize: small knobs at the right
-    let x = o.x + WIDTH - 16.0 - 3.0 * 100.0 + 8.0;
-    small_knob(ui, Pos2::new(x, mid), &params.blend, "Blend", setter, dim);
-    small_knob(ui, Pos2::new(x + 100.0, mid), &params.width, "Width", setter, dim);
-    small_knob(ui, Pos2::new(x + 200.0, mid), &params.voice_humanize, "Humanize", setter, dim);
+    // Blend, Width, Humanize: small knobs on the strip's grid, each centred
+    // under a knob above it: Makeup's (Dynamics' last), Mix's, Ceiling's
+    let widths = column_widths(ui);
+    let left = |i: usize| o.x + widths[..i].iter().sum::<f32>();
+    let centres = [
+        spread_x(left(2), left(3), 3, 2),
+        left(3) + widths[3] / 2.0,
+        left(4) + widths[4] / 2.0,
+    ];
+    for ((centre, param), label) in centres.into_iter().zip([&params.blend, &params.width, &params.voice_humanize]).zip(["Blend", "Width", "Humanize"]) {
+        let w = small_knob_width(ui, label);
+        small_knob(ui, Pos2::new(centre - w / 2.0, mid), param, label, setter, dim);
+    }
+}
+
+/// How wide [`small_knob`] draws: the arc, the gap, and the wider of its
+/// value and label.
+fn small_knob_width(ui: &egui::Ui, label: &str) -> f32 {
+    let mut job = LayoutJob::default();
+    job.append(&label.to_uppercase(), 0.0, TextFormat { font_id: label_font(10.5), extra_letter_spacing: 1.2, ..Default::default() });
+    let label_w = ui.fonts(|f| f.layout_job(job)).size().x;
+    let value_w = ui.fonts(|f| f.layout_no_wrap("100%".into(), value_font(13.0), theme::TEXT)).size().x;
+    26.0 + 9.0 + label_w.max(value_w)
 }
 
 /// A small knob for the bar: a 26-unit arc at `left_mid`, its value and
@@ -951,9 +969,28 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
 // ---- the strip of knobs ------------------------------------------------------------------------
 
 /// Column widths, as in the design: Tuning, Tone, Dynamics, Output,
-/// Limiter. The last two share their 202 with the Limiter sized to fit its
-/// title and on/off dot (see `strip`).
-const COLUMNS: [f32; 5] = [239.0, 170.0, 241.0, 95.0, 107.0];
+/// Limiter. Output and Limiter end up equal, sized to fit the Limiter's
+/// title and on/off dot, with Tone taking up the difference (see
+/// [`column_widths`]).
+const COLUMNS: [f32; 5] = [239.0, 170.0, 241.0, 101.0, 101.0];
+
+/// The strip's column widths: Output and Limiter as wide as the Limiter's
+/// title and dot need, Tone giving or taking the difference.
+fn column_widths(ui: &egui::Ui) -> [f32; 5] {
+    let mut widths = COLUMNS;
+    let side = 14.0 + title_width(ui, "Limiter") + DOT_SPACE + 2.0 * DOT_R + DOT_SPACE;
+    widths[1] += widths[3] + widths[4] - 2.0 * side;
+    widths[3] = side;
+    widths[4] = side;
+    widths
+}
+
+/// The x of a knob centred in slot `i` of `n` across the column from
+/// `left` to `right`, as the strip spreads them.
+fn spread_x(left: f32, right: f32, n: usize, i: usize) -> f32 {
+    let pad = 14.0;
+    left + pad + (right - left - 2.0 * pad) * (i as f32 + 0.5) / n as f32
+}
 /// The Limiter's on/off dot: its radius, and the space on either side of it
 /// (to the title, and to the window's edge, so it lines up with the
 /// keyboard's right edge).
@@ -966,10 +1003,7 @@ const ROW_GAP: f32 = 10.0;
 fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
     let height = HEIGHT - BAR_H - (o.y - ui.max_rect().top());
     let pad = 14.0;
-    let mut widths = COLUMNS;
-    let limiter_w = pad + title_width(ui, "Limiter") + DOT_SPACE + 2.0 * DOT_R + DOT_SPACE;
-    widths[3] += widths[4] - limiter_w;
-    widths[4] = limiter_w;
+    let widths = column_widths(ui);
     let mut x = o.x;
     let mut columns = Vec::new();
     {
@@ -987,7 +1021,7 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     let top = o.y + pad + 30.0; // under the titles
     let row2 = top + KNOB_H + ROW_GAP;
     // centres of n knobs spread over a column, or packed and centred
-    let spread = |col: Rect, n: usize, i: usize| col.left() + pad + (col.width() - 2.0 * pad) * (i as f32 + 0.5) / n as f32;
+    let spread = |col: Rect, n: usize, i: usize| spread_x(col.left(), col.right(), n, i);
     let packed = |col: Rect, n: usize, i: usize| col.center().x + (i as f32 - (n as f32 - 1.0) / 2.0) * KNOB_W;
 
     // Tuning: two rows of three

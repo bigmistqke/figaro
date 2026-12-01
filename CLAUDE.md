@@ -1,9 +1,15 @@
 # Snaptune
 
-An autotune plugin (VST3 + CLAP, nih-plug, no custom GUI) made to sound like
-The reference, an abandoned plugin whose VST no longer works for the user. They use
-Ableton, also Bitwig and Reaper. "Like the reference" is the bar for every sound
-decision, and is checked by measuring renders against the reference's, then by ear.
+An autotune plugin (VST3 + CLAP, nih-plug, with an egui window: a preset
+bar and every control) made to sound like a reference plugin the user can no
+longer use. They use Ableton, also Bitwig and Reaper. "Like the reference"
+is the bar for every sound decision, and is checked by measuring renders
+against the reference's, then by ear.
+
+The reference's name stays out of everything tracked (code, comments, this
+file, commit messages, preset names): say "the reference". Its name, where
+its files are and how to render through it are in `CLAUDE.local.md`,
+which is not in git.
 
 ## Layout
 
@@ -16,7 +22,8 @@ decision, and is checked by measuring renders against the reference's, then by e
 - `crates/cli`: `snaptune in.wav out.wav [--mode … --key … …]`, which renders
   a file through the engine; `--help` lists the flags. Its `examples/` are
   the analysis tools (below).
-- `tools/auhost`: a small AU host that renders files through the reference.
+- `tools/auhost`: a small AU host that renders files through an Audio Unit
+  (the reference, see `CLAUDE.local.md`).
 - `tools/listen.py`: a plain A/B page for a folder of WAVs.
 - `.workpad/`: pages for talking with the user about sound (below).
 
@@ -36,23 +43,23 @@ Ableton to hear the new build (a rescan is not enough).
 
 ## Samples and the reference
 
-`/vendor` (the reference's plugin files) and `samples/{dry,snaptune,real}` are not
-in git: real vocals are the user's, and the reference is not ours to publish.
+`/vendor` (the reference's plugin files), the reference's renders and
+`samples/{dry,snaptune,real}` are not in git: real vocals are the user's,
+and the reference is not ours to publish.
 
 - `samples/dry`: synthetic sung phrases, from `cargo run -p snaptune-cli
-  --example gen_samples`. `samples/reference`: those rendered by the reference, and
-  the reference's state (`default-state.plist`, and `ambient-dmajor-state.plist`
-  from the user's session, D major).
+  --example gen_samples`. Those rendered by the reference, and its saved
+  state: see `CLAUDE.local.md`.
 - `samples/real/dry/take*.wav`: takes from the user's Ableton set
   (`sources.txt` maps them to the original `.aif`), with renders beside
   them. `samples/real/diag/`: one clip the user reported artifacts on, with
   `listen/` holding numbered renders for A/B.
-- Rendering through the reference: `tools/auhost/auhost render
-  "vendor/reference/Components-Reference.component" in.wav out.wav state=<plist>`.
-  The reference is an Intel-only AU, so `auhost` is built for x86_64 (the command
-  is in `auhost.c`) and runs under Rosetta. Loading an AU fails inside the
-  sandbox (error -3000): the user runs it outside, or the session is
-  started outside.
+- Rendering through the reference: `tools/auhost/auhost render <component>
+  in.wav out.wav state=<plist>` (the component's path is in
+  `CLAUDE.local.md`). It is an Intel-only AU, so `auhost` is built for
+  x86_64 (the command is in `auhost.c`) and runs under Rosetta. Loading an
+  AU fails inside the sandbox (error -3000): the user runs it outside, or
+  the session is started outside.
 
 ## Analysis tools
 

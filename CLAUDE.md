@@ -63,7 +63,7 @@ All take time-aligned WAVs (`cargo run --release -p snaptune-cli --example <name
 | `analyze` | levels, how snapped the pitch is, pitch classes, band balance; `--csv DIR` writes pitch tracks |
 | `timbre` | spectral envelope, harmonic profile, HNR per band, voiced vs unvoiced colour (JSON) |
 | `consonants` | whether consonants stay noise-like or turn tonal (flatness, peakiness 1–4 kHz) |
-| `dynamics` | the compression curve (output level per input level), its slope over the loud part, crest factor and peaks: how dense the waveform is |
+| `dynamics` | the compression curve (output level per input level), its slope over the loud part, crest factor and peaks: how dense the waveform is; `--band LO-HI` measures one band |
 | `moments` | per 10 ms, a band's level vs the dry take: finds short local artifacts that averages hide; `--band LO-HI`, `--from/--to` |
 
 Averages agreeing with the reference has more than once hidden an artifact the user

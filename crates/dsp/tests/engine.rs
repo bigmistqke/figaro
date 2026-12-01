@@ -378,3 +378,52 @@ fn vocoder_passes_brief_pitch_blips_in_noise_dry() {
     let residual = 10.0 * (diff / total).log10();
     assert!(residual < -30.0, "blips were rebuilt: output departs from dry by {residual:.1} dB");
 }
+
+/// A note that starts at full level on its first sample (a sawtooth starts at
+/// zero, which would count as silence for one more sample).
+fn note_from_first_sample(len: usize) -> Vec<f32> {
+    let mut x = synth(len + 100, |_| 220.0);
+    x.drain(..100);
+    x[0] = x[0].abs().max(0.1);
+    x
+}
+
+#[test]
+fn after_long_silence_the_engine_sleeps_and_wakes_up_fresh() {
+    // A note after two seconds of silence comes out exactly as from a fresh
+    // engine: asleep, the engine skips all work, and it wakes in the state it
+    // started in. Both modes, with the default tone chain.
+    for settings in [Settings::default(), vocoder_settings()] {
+        let note = note_from_first_sample(SR as usize);
+        let silence = 2 * SR as usize;
+
+        let mut fresh = Engine::new(SR);
+        fresh.set_settings(settings);
+        let mut expected = note.clone();
+        fresh.process_block(&mut expected);
+
+        let mut engine = Engine::new(SR);
+        engine.set_settings(settings);
+        let mut signal = vec![0.0; silence];
+        signal.extend_from_slice(&note);
+        engine.process_block(&mut signal);
+
+        assert!(signal[..silence].iter().all(|&y| y == 0.0), "silence came out as sound");
+        let differs = signal[silence..].iter().zip(&expected).position(|(a, b)| a != b);
+        assert_eq!(differs, None, "{:?}: woke up in another state (first differing sample)", settings.mode);
+    }
+}
+
+#[test]
+fn a_tail_is_not_cut_off_by_sleep() {
+    // The output keeps going for the latency after the input stops: the
+    // engine must not fall asleep while it still has sound to give.
+    let mut engine = Engine::new(SR);
+    let mut signal = note_from_first_sample(SR as usize / 2);
+    let sung = signal.len();
+    signal.extend(vec![0.0; SR as usize]);
+    engine.process_block(&mut signal);
+    let tail = &signal[sung..sung + engine.latency()];
+    let level = (tail.iter().map(|y| y * y).sum::<f32>() / tail.len() as f32).sqrt();
+    assert!(level > 0.01, "the last {} samples of the note are missing (rms {level})", engine.latency());
+}

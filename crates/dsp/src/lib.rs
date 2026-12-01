@@ -153,7 +153,22 @@ pub struct Engine {
     voiced_amount: f32,
     voiced_coef: f32,
     output_gain: f32,
+
+    /// How many samples in a row the input, and the output, have been
+    /// silent (below [`QUIET`]). Once both pass the latency plus
+    /// [`SLEEP_AFTER_S`], the engine sleeps: it returns silence without
+    /// doing any work, until sound comes in and it wakes up fresh. Most
+    /// tracks in a set are silent most of the time.
+    quiet_in: usize,
+    quiet_out: usize,
+    asleep: bool,
 }
+
+/// Below this (−120 dBFS) a sample counts as silence for sleeping.
+const QUIET: f32 = 1e-6;
+/// How long input and output must stay silent, beyond the latency, before
+/// the engine sleeps.
+const SLEEP_AFTER_S: f32 = 0.05;
 
 impl Engine {
     pub fn new(sample_rate: f32) -> Self {
@@ -200,6 +215,9 @@ impl Engine {
             voiced_amount: 0.0,
             voiced_coef: (-1.0 / (sample_rate * 0.015)).exp(),
             output_gain: 1.0,
+            quiet_in: 0,
+            quiet_out: 0,
+            asleep: false,
         };
         engine.update_voicing_len();
         engine
@@ -257,6 +275,9 @@ impl Engine {
         self.voicing.fill(false);
         self.update_voicing_len();
         self.voiced_amount = 0.0;
+        self.quiet_in = 0;
+        self.quiet_out = 0;
+        self.asleep = false;
     }
 
     fn analyse(&mut self) {
@@ -281,6 +302,34 @@ impl Engine {
 
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
+        if x.abs() < QUIET {
+            if self.asleep {
+                return 0.0;
+            }
+            self.quiet_in += 1;
+        } else {
+            if self.asleep {
+                // Everything in the buffers is silence by now: start afresh.
+                self.reset();
+            }
+            self.quiet_in = 0;
+        }
+        let y = self.process_awake(x);
+        self.quiet_out = if y.abs() < QUIET { self.quiet_out + 1 } else { 0 };
+        let settle = self.latency() + (self.sample_rate * SLEEP_AFTER_S) as usize;
+        if self.quiet_in > settle && self.quiet_out > settle {
+            self.asleep = true;
+        }
+        y
+    }
+
+    /// Whether the engine is asleep: silent input for a while, no work done.
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    #[inline]
+    fn process_awake(&mut self, x: f32) -> f32 {
         self.detector.push(x);
         self.samples += 1;
         self.hop_counter += 1;

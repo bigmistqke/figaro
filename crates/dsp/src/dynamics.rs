@@ -30,15 +30,19 @@ pub struct CompressorSettings {
 }
 
 impl CompressorSettings {
-    /// Fitted to the reference's renders of the user's takes: output level per input
-    /// level, per 20 ms window. The reference's saved state names a gentle, slow
-    /// compressor (-19 dB, 1.5:1, 141 ms attack, 345 ms release, +2 dB), but
-    /// those numbers in this compressor barely touch syllable-scale level
-    /// changes, which the reference evens out on loud takes. A faster, high-threshold
+    /// The default: the compressor the reference's saved state lists, gentle
+    /// and slow, so the level still moves from syllable to syllable. It is
+    /// what the user's sets run on.
+    pub const GENTLE: Self =
+        Self { threshold_db: -19.0, ratio: 1.5, attack_ms: 141.0, release_ms: 345.0, makeup_db: 2.0 };
+    /// Denser, opt-in: fitted to the reference's renders of the user's takes
+    /// (output level per input level, per 20 ms window). The gentle numbers
+    /// in this compressor barely touch syllable-scale level changes, which
+    /// the reference evens out on loud takes; this faster, high-threshold
     /// compressor with less makeup lands 0.1-0.6 dB closer on every take.
-    pub const REFERENCE: Self =
+    pub const PUNCHY: Self =
         Self { threshold_db: -6.0, ratio: 5.0, attack_ms: 20.0, release_ms: 80.0, makeup_db: 1.0 };
-    pub const OFF: Self = Self { ratio: 1.0, makeup_db: 0.0, ..Self::REFERENCE };
+    pub const OFF: Self = Self { ratio: 1.0, makeup_db: 0.0, ..Self::GENTLE };
 }
 
 pub struct Compressor {
@@ -152,7 +156,7 @@ mod tests {
 
     #[test]
     fn tone_under_the_threshold_is_untouched() {
-        let s = CompressorSettings { threshold_db: -20.0, ratio: 4.0, makeup_db: 0.0, ..CompressorSettings::REFERENCE };
+        let s = CompressorSettings { threshold_db: -20.0, ratio: 4.0, makeup_db: 0.0, ..CompressorSettings::GENTLE };
         let out = settled_rms_db(-30.0, &s);
         assert!((out - -30.0).abs() < 0.2, "settled at {out:.2} dBFS RMS, want -30");
     }

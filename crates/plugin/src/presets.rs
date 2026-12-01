@@ -136,23 +136,13 @@ fn sound(name: &str, s: &Settings) -> Preset {
 
 /// The presets that come with the plugin. None holds the Key group.
 pub fn builtin() -> Vec<Preset> {
-    let punchy = Settings::default();
-    // The compressor the reference's saved state lists: gentle and slow, so the
-    // level moves more from syllable to syllable.
-    let gentle = Settings {
-        compressor: CompressorSettings {
-            threshold_db: -19.0,
-            ratio: 1.5,
-            attack_ms: 141.0,
-            release_ms: 345.0,
-            makeup_db: 2.0,
-        },
-        ..punchy
-    };
+    let default = Settings::default();
+    // Denser: the compressor evens out the level from syllable to syllable.
+    let punchy = Settings { compressor: CompressorSettings::PUNCHY, ..default };
     let tuning = |name: &str, pairs: &[(&str, f32)]| Preset { name: name.into(), values: values(pairs), builtin: true };
     vec![
+        sound("Default", &default),
         sound("Punchy", &punchy),
-        sound("Gentle", &gentle),
         // Only the Tuning group: every note snapped at once, fully.
         tuning(
             "Hard tune",
@@ -262,12 +252,12 @@ mod tests {
     }
 
     #[test]
-    fn the_punchy_preset_is_the_default_sound() {
+    fn the_default_preset_is_the_default_sound() {
         let params = SnaptuneParams::default();
         let current = Preset::capture("now", &params, &[Group::Tuning, Group::Tone, Group::Dynamics, Group::Output]);
-        let punchy = builtin().into_iter().find(|p| p.name == "Punchy").unwrap();
-        for (id, v) in &punchy.values {
-            assert!((current.values[id] - v).abs() < 1e-3, "{id}: default {} but Punchy preset {v}", current.values[id]);
+        let default = builtin().into_iter().find(|p| p.name == "Default").unwrap();
+        for (id, v) in &default.values {
+            assert!((current.values[id] - v).abs() < 1e-3, "{id}: default {} but Default preset {v}", current.values[id]);
         }
     }
 
@@ -292,7 +282,7 @@ mod tests {
         // a user file with a built-in name doesn't shadow the built-in one
         save_user(&dir, &Preset { name: "punchy".into(), ..p.clone() }).unwrap();
         let names: Vec<String> = all(Some(&dir)).into_iter().map(|p| p.name).collect();
-        assert_eq!(names, vec!["Punchy", "Gentle", "Hard tune", "Natural", "My: ambient/1"]);
+        assert_eq!(names, vec!["Default", "Punchy", "Hard tune", "Natural", "My: ambient/1"]);
         delete_user(&dir, "My: ambient/1").unwrap();
         delete_user(&dir, "punchy").unwrap();
         assert!(load_user(&dir).is_empty());

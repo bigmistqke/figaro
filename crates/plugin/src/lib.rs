@@ -228,7 +228,7 @@ impl Default for SnaptuneParams {
             .with_step_size(1.0)
             .non_automatable(),
             editor_state: editor::default_state(),
-            preset_name: Arc::new(RwLock::new("Punchy".into())),
+            preset_name: Arc::new(RwLock::new("Default".into())),
         }
     }
 }

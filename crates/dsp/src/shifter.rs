@@ -61,6 +61,11 @@ pub struct Shifter {
     period_out: f32,
     /// Grain spacing used for unvoiced input (plain overlap-add, ratio 1).
     unvoiced_period: f32,
+
+    /// Scratch for `match_near`: the waveform around the previous mark, and
+    /// the stretch every candidate reads from. Sized for the longest period.
+    reference: Vec<f32>,
+    window: Vec<f32>,
 }
 
 impl Shifter {
@@ -89,6 +94,10 @@ impl Shifter {
             period_in: unvoiced_period,
             period_out: unvoiced_period,
             unvoiced_period,
+            // len <= max_period/2 + 1 (periods are clamped to max_period),
+            // half <= max_period/4: n = 2*len+1, span = 2*half + 2 + n + 1.
+            reference: vec![0.0; max_period + 4],
+            window: vec![0.0; 2 * max_period + 16],
         }
     }
 
@@ -186,29 +195,74 @@ impl Shifter {
     /// Position within `centre ± half` whose surrounding waveform best
     /// matches the waveform around `prev` (normalised cross-correlation).
     /// Tracks the same point of the cycle far more stably than peak picking.
-    fn match_near(&self, prev: f64, centre: f64, half: f64, period: f64) -> f64 {
+    ///
+    /// The hot spot of the shifter: about half a period of candidates, each a
+    /// sum over a period. The waveforms are copied out of the ring buffer
+    /// first, so the sums read contiguous memory, and four candidates are
+    /// summed side by side so the processor can overlap them. Each sum still
+    /// adds in the same order, so the result is exactly what one at a time
+    /// gives.
+    fn match_near(&mut self, prev: f64, centre: f64, half: f64, period: f64) -> f64 {
         let len = (period * 0.5).round().max(4.0) as i64;
         let p = prev.round() as i64;
         let lo = (centre - half).ceil() as i64;
         let hi = (centre + half).floor() as i64;
-        let at = |i: i64| self.input[(i as usize) & self.mask];
+        let n = (2 * len + 1) as usize;
+        // Candidates lo-1..=hi+1 (the ends for the parabolic fit), each
+        // reading `n` samples from c-len.
+        let first = lo - 1 - len;
+        let span = (hi + 1 + len - first + 1) as usize;
+        for k in 0..n {
+            self.reference[k] = self.input[((p - len + k as i64) as usize) & self.mask];
+        }
+        for j in 0..span {
+            self.window[j] = self.input[((first + j as i64) as usize) & self.mask];
+        }
+        let (reference, window) = (&self.reference[..n], &self.window[..span]);
+        let offset = |c: i64| (c - len - first) as usize;
         let score = |c: i64| {
+            let y = &window[offset(c)..offset(c) + n];
             let (mut dot, mut energy) = (0.0f32, 1e-12f32);
-            for k in -len..=len {
-                let y = at(c + k);
-                dot += at(p + k) * y;
-                energy += y * y;
+            for k in 0..n {
+                dot += reference[k] * y[k];
+                energy += y[k] * y[k];
             }
             dot / energy.sqrt()
         };
         let mut best = centre.round() as i64;
         let mut best_score = f32::NEG_INFINITY;
-        for c in lo..=hi {
-            let s = score(c);
+        let mut consider = |c: i64, s: f32| {
             if s > best_score {
                 best_score = s;
                 best = c;
             }
+        };
+        let mut c = lo;
+        while c + 3 <= hi {
+            let o = offset(c);
+            let (y0, y1, y2, y3) =
+                (&window[o..o + n], &window[o + 1..o + 1 + n], &window[o + 2..o + 2 + n], &window[o + 3..o + 3 + n]);
+            let mut dot = [0.0f32; 4];
+            let mut energy = [1e-12f32; 4];
+            for k in 0..n {
+                let r = reference[k];
+                dot[0] += r * y0[k];
+                energy[0] += y0[k] * y0[k];
+                dot[1] += r * y1[k];
+                energy[1] += y1[k] * y1[k];
+                dot[2] += r * y2[k];
+                energy[2] += y2[k] * y2[k];
+                dot[3] += r * y3[k];
+                energy[3] += y3[k] * y3[k];
+            }
+            for j in 0..4 {
+                consider(c + j as i64, dot[j] / energy[j].sqrt());
+            }
+            c += 4;
+        }
+        while c <= hi {
+            consider(c, score(c));
+            c += 1;
         }
         // Parabolic interpolation for a sub-sample position.
         let (a, b) = (score(best - 1), score(best + 1));

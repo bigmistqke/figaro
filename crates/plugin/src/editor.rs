@@ -1172,14 +1172,22 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
             text
         }
     };
-    let response = ui.put(
-        rect,
-        egui::TextEdit::singleline(&mut text)
-            .id(edit_id)
-            .font(value_font(13.0))
-            .horizontal_align(align)
-            .margin(egui::Margin::symmetric(4, 1)),
-    );
+    // the selection a deeper blue, under the light text, so it stays
+    // readable (the menus' solid accent would wash the text out)
+    let response = ui
+        .scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = mix(theme::ACCENT, theme::FIELD, 0.4);
+            ui.put(
+                rect,
+                egui::TextEdit::singleline(&mut text)
+                    .id(edit_id)
+                    .font(value_font(13.0))
+                    .text_color(theme::TEXT)
+                    .horizontal_align(align)
+                    .margin(egui::Margin::symmetric(4, 1)),
+            )
+        })
+        .inner;
     if response.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             // as shown, or plain numbers: units and "%" are optional

@@ -10,12 +10,28 @@ pub enum Scale {
     MajorPentatonic,
     MinorPentatonic,
     Blues,
+    /// Any set of notes: bit `i` set allows pitch class `i` (C = 0 … B = 11),
+    /// whatever the key. Made on the plugin's keyboard.
+    Custom(u16),
 }
 
 impl Scale {
-    /// Bit `i` set means the pitch class `key + i` is allowed.
-    pub fn mask(self) -> u16 {
+    /// The allowed pitch classes for this scale in `key` (0 = C … 11 = B):
+    /// bit `i` set allows pitch class `i`. An empty custom scale allows every
+    /// note, so the tuner always has a target.
+    pub fn notes(self, key: u8) -> u16 {
+        let relative = match self {
+            Scale::Custom(mask) => return if mask & 0xFFF == 0 { 0xFFF } else { mask & 0xFFF },
+            named => named.intervals(),
+        };
+        let key = (key % 12) as u32;
+        ((relative << key) | (relative >> (12 - key))) & 0xFFF
+    }
+
+    /// Bit `i` set means the pitch class `key + i` is allowed (named scales).
+    fn intervals(self) -> u16 {
         let intervals: &[u8] = match self {
+            Scale::Custom(_) => unreachable!("a custom scale has notes, not intervals"),
             Scale::Chromatic => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             Scale::Major => &[0, 2, 4, 5, 7, 9, 11],
             Scale::Minor => &[0, 2, 3, 5, 7, 8, 10],
@@ -37,8 +53,8 @@ pub fn midi_to_freq(midi: f32) -> f32 {
 }
 
 #[inline]
-fn allowed(note: i32, key: u8, mask: u16) -> bool {
-    mask & (1 << (note - key as i32).rem_euclid(12)) != 0
+fn allowed(note: i32, notes: u16) -> bool {
+    notes & (1 << note.rem_euclid(12)) != 0
 }
 
 /// Nearest allowed note to `midi`. If `current` is still allowed, it is kept
@@ -46,12 +62,12 @@ fn allowed(note: i32, key: u8, mask: u16) -> bool {
 /// stops the output flickering between two notes when the singer sits right
 /// between them.
 pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteresis: f32) -> i32 {
-    let mask = scale.mask();
+    let notes = scale.notes(key);
     let centre = midi.round() as i32;
     let mut best = centre;
     let mut best_dist = f32::INFINITY;
     for note in centre - 6..=centre + 6 {
-        if allowed(note, key, mask) {
+        if allowed(note, notes) {
             let d = (midi - note as f32).abs();
             if d < best_dist {
                 best_dist = d;
@@ -60,7 +76,7 @@ pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteres
         }
     }
     match current {
-        Some(cur) if allowed(cur, key, mask) => {
+        Some(cur) if allowed(cur, notes) => {
             if (midi - cur as f32).abs() - best_dist > hysteresis {
                 best
             } else {
@@ -230,5 +246,44 @@ mod tests {
         // 61 is only 0.1 st closer than the held 60: keep 60.
         assert_eq!(quantize(60.55, 0, Scale::Chromatic, Some(60), 0.15), 60);
         assert_eq!(quantize(60.7, 0, Scale::Chromatic, Some(60), 0.15), 61);
+    }
+
+    /// The notes as pitch classes, C = 0: a custom scale's mask.
+    fn notes(classes: &[u8]) -> u16 {
+        classes.iter().fold(0, |m, &c| m | (1 << c))
+    }
+
+    #[test]
+    fn a_custom_scale_with_d_majors_notes_is_d_major() {
+        // D E F# G A B C#; the key no longer matters for a custom scale.
+        let d_major = Scale::Custom(notes(&[2, 4, 6, 7, 9, 11, 1]));
+        for i in 0..=240 {
+            let midi = 55.0 + i as f32 * 0.05;
+            for key in [0, 2, 7] {
+                assert_eq!(quantize(midi, key, d_major, None, 0.0), quantize(midi, 2, Scale::Major, None, 0.0), "at {midi}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_one_note_scale_snaps_everything_to_that_note() {
+        let only_a = Scale::Custom(notes(&[9]));
+        assert_eq!(quantize(66.0, 0, only_a, None, 0.0), 69);
+        assert_eq!(quantize(62.9, 0, only_a, None, 0.0), 57);
+        assert_eq!(quantize(71.0, 0, only_a, None, 0.0), 69);
+    }
+
+    #[test]
+    fn an_empty_custom_scale_lets_every_note_through() {
+        // Nothing selected on the keyboard must not leave the tuner without
+        // a target: treat it as chromatic.
+        assert_eq!(quantize(61.2, 0, Scale::Custom(0), None, 0.0), 61);
+    }
+
+    #[test]
+    fn named_scales_give_their_notes_from_the_key() {
+        assert_eq!(Scale::Major.notes(2), notes(&[2, 4, 6, 7, 9, 11, 1]));
+        assert_eq!(Scale::Minor.notes(9), notes(&[9, 11, 0, 2, 4, 5, 7]));
+        assert_eq!(Scale::Custom(notes(&[3])).notes(5), notes(&[3]));
     }
 }

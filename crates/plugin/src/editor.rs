@@ -8,7 +8,7 @@
 
 use crate::presets::{self, Group, Preset};
 use crate::{FigaroParams, ScaleParam};
-use figaro_dsp::Scale;
+use figaro_dsp::{Scale, MAX_LOOKAHEAD_MS};
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{
     self, text::LayoutJob, Align2, Color32, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
@@ -50,9 +50,9 @@ fn popup(
         return;
     }
     scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
-    // under the anchor, from its left edge; from its right edge when there
-    // isn't room for it to the right
-    let (pivot, at) = if anchor.left() + min_width > WIDTH - 8.0 {
+    // under the anchor: from its left edge on the window's left half, from
+    // its right edge on the right half, so it opens towards the middle
+    let (pivot, at) = if anchor.center().x > WIDTH / 2.0 {
         (Align2::RIGHT_TOP, anchor.right_bottom())
     } else {
         (Align2::LEFT_TOP, anchor.left_bottom())
@@ -346,38 +346,122 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     if more_response.clicked() {
         ui.memory_mut(|m| m.toggle_popup(more_id));
     }
-    popup(ui.ctx(), more_id, more, 240.0, false, |ui| {
-        ui.label(egui::RichText::new("For this track; in no preset").color(theme::DIM));
-        ui.add_space(4.0);
-        ui.label("Vocoder Detail");
-        ui.horizontal(|ui| {
-            for (i, name) in ["High", "Medium", "Low"].into_iter().enumerate() {
-                let n = i as f32 / 2.0;
-                let on = (params.detail.unmodulated_normalized_value() - n).abs() < 0.25;
-                if ui.selectable_label(on, name).clicked() {
-                    set_normalized(setter, &params.detail, n);
+    popup(ui.ctx(), more_id, more, 0.0, false, |ui| {
+        // Compact: label | control per row; what each does is on hover.
+        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+            egui::Grid::new("more-grid").num_columns(2).spacing(Vec2::new(16.0, 9.0)).show(ui, |ui| {
+                let hint = "How often Vocoder mode measures the voice: lower uses less CPU. In no preset.";
+                menu_label(ui, "Detail", hint);
+                let detail = (params.detail.unmodulated_normalized_value() * 2.0).round() as usize;
+                if let Some(i) = segments(ui, &["High", "Med", "Low"], detail, "detail", hint) {
+                    set_normalized(setter, &params.detail, i as f32 / 2.0);
                 }
-            }
-        });
-        ui.label(egui::RichText::new("Low measures the voice less often: cheaper.").color(theme::DIM).small());
-        ui.add_space(6.0);
-        ui.label("When MIDI notes are released");
-        ui.horizontal(|ui| {
-            for (i, name) in ["Keep the last notes", "Back to the scale"].into_iter().enumerate() {
-                let on = (params.midi_release.unmodulated_normalized_value() - i as f32).abs() < 0.5;
-                if ui.selectable_label(on, name).clicked() {
+                ui.end_row();
+
+                let hint = "When every MIDI note is released: keep tuning to the last notes (Hold), or go back to the key and scale. In no preset.";
+                menu_label(ui, "MIDI release", hint);
+                let release = params.midi_release.unmodulated_normalized_value().round() as usize;
+                if let Some(i) = segments(ui, &["Hold", "Scale"], release, "midi-release", hint) {
                     set_normalized(setter, &params.midi_release, i as f32);
                 }
-            }
+                ui.end_row();
+
+                let hint = "How far ahead the pitch is read: sets the plugin's latency. In no preset.";
+                menu_label(ui, "Lookahead", hint);
+                let ms = params.lookahead.value();
+                let by = stepper(ui, &format!("{ms:.0} ms"), "lookahead", hint);
+                if by != 0.0 {
+                    setter.begin_set_parameter(&params.lookahead);
+                    setter.set_parameter(&params.lookahead, (ms + by).clamp(0.0, MAX_LOOKAHEAD_MS));
+                    setter.end_set_parameter(&params.lookahead);
+                }
+                ui.end_row();
+            });
         });
-        ui.add_space(6.0);
-        ui.label("Lookahead (changes the latency)");
-        ui.add(nih_plug_egui::widgets::ParamSlider::for_param(&params.lookahead, setter).with_width(220.0));
     });
 
     if let Some(m) = &state.message {
         ui.painter().text(Pos2::new(o.x + 110.0, y), Align2::LEFT_CENTER, m, label_font(11.0), Color32::LIGHT_RED);
     }
+}
+
+/// A row label in the ··· menu: small dim capitals, `hint` on hover.
+fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
+    let mut job = LayoutJob::default();
+    let format = TextFormat { font_id: label_font(10.5), color: theme::DIM, extra_letter_spacing: 1.3, ..Default::default() };
+    job.append(&text.to_uppercase(), 0.0, format);
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, 26.0), Sense::hover());
+    ui.painter().galley(Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0), galley, theme::DIM);
+    response.on_hover_text(hint);
+}
+
+/// A segmented switch: one box, the options side by side, the current one
+/// lit. Returns the option clicked, if it isn't the current one.
+fn segments(ui: &mut egui::Ui, options: &[&str], current: usize, id: &str, hint: &str) -> Option<usize> {
+    let font = value_font(12.5);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|o| ui.fonts(|f| f.layout_no_wrap(o.to_string(), font.clone(), theme::TEXT).size().x) + 20.0)
+        .collect();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(widths.iter().sum(), 26.0), Sense::hover());
+    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
+    let mut picked = None;
+    let mut x = rect.left();
+    for (i, (o, w)) in options.iter().zip(&widths).enumerate() {
+        let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(*w, rect.height()));
+        let on = i == current;
+        let response = ui
+            .interact(r, ui.id().with((id, i)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(hint);
+        if on {
+            let corners = egui::CornerRadius {
+                nw: if i == 0 { 4 } else { 0 },
+                sw: if i == 0 { 4 } else { 0 },
+                ne: if i + 1 == options.len() { 4 } else { 0 },
+                se: if i + 1 == options.len() { 4 } else { 0 },
+            };
+            ui.painter().rect_filled(r, corners, theme::ACCENT);
+        } else if response.hovered() {
+            ui.painter().rect_filled(r, 0.0, Color32::from_white_alpha(6));
+        }
+        if i > 0 {
+            ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, theme::LINE));
+        }
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, *o, font.clone(), if on { theme::BG } else { theme::DIM });
+        if response.clicked() && !on {
+            picked = Some(i);
+        }
+        x += w;
+    }
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    picked
+}
+
+/// ◀ value ▶ in a box; returns -1 or 1 when an arrow is clicked, else 0.
+fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 26.0), Sense::hover());
+    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, value_font(12.5), theme::TEXT);
+    let mut by = 0.0;
+    for (dir, step) in [(Dir::Left, -1.0), (Dir::Right, 1.0)] {
+        let r = if step < 0.0 {
+            Rect::from_min_size(rect.min, Vec2::new(26.0, rect.height()))
+        } else {
+            Rect::from_min_size(Pos2::new(rect.right() - 26.0, rect.top()), Vec2::new(26.0, rect.height()))
+        };
+        let response = ui
+            .interact(r, ui.id().with((id, dir as u8)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(hint);
+        triangle(ui, r.center(), 4.0, dir, if response.hovered() { theme::TEXT } else { theme::DIM });
+        if response.clicked() {
+            by = step;
+        }
+    }
+    by
 }
 
 /// A small boxed button, the header's style.

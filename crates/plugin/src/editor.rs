@@ -494,7 +494,9 @@ fn set_custom(params: &FigaroParams, setter: &ParamSetter, notes: u16) {
 }
 
 fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
-    let t = title(ui, "Scale", Pos2::new(o.x, o.y + 7.0));
+    // the title centred on the boxes' middle line
+    let middle = o.y - 4.0 + 15.0;
+    let t = spaced(ui, "SCALE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x, middle), Align2::LEFT_CENTER);
     let key_box = Rect::from_min_size(Pos2::new(t.right() + 14.0, o.y - 4.0), Vec2::new(54.0, 30.0));
     let key = params.key.value() as usize;
     if let Some(i) = select(ui, key_box, NOTE_NAMES[key], &NOTE_NAMES, Some(key), "key-menu") {

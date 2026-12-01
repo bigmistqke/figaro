@@ -306,7 +306,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
             }
         }
         if let Some(dir) = &state.dir {
-            let text = egui::RichText::new("Open the presets folder").font(value_font(13.5));
+            let text = egui::RichText::new("Open folder").font(value_font(13.5));
             if ui.button(text).on_hover_text(dir.display().to_string()).clicked() {
                 let _ = std::fs::create_dir_all(dir);
                 // the system's file manager

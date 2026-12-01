@@ -6,12 +6,18 @@
 //!            [--comp-threshold -19] [--comp-ratio 1.5] [--comp-attack 141]
 //!            [--comp-release 345] [--comp-makeup 2]
 //!            [--gain 3] [--no-limiter] [--ceiling dBFS] [--plain]
+//!            [--harmony 3,5 | --harmony-midi C4,E4] [--blend 0.5] [--width 0.5] [--voice-humanize 0.3]
 //!
 //! Options apply in order, so `--plain --smooth 0.5` turns the tone chain
 //! off except for the smoothing.
 //!
-//! Multi-channel input is summed to mono; output is mono, 32-bit float,
-//! with the engine latency removed so it lines up with the input.
+//! Multi-channel input is summed to mono; output is mono (stereo with
+//! harmony), 32-bit float, with the engine latency removed so it lines up
+//! with the input.
+//!
+//! `--harmony` takes steps of the scale for the voices, comma-separated:
+//! 3, 5, 6 or 8 above, -3, -5, -6 or -8 below. `--harmony-midi` takes
+//! notes (C4, F#3, …) as if held on a MIDI keyboard.
 
 use figaro_dsp::{Detail, Engine, Mode, Scale, Settings};
 use std::process::ExitCode;
@@ -33,6 +39,24 @@ fn parse_scale(s: &str) -> Option<Scale> {
         "minor-pentatonic" => Scale::MinorPentatonic,
         "blues" => Scale::Blues,
         _ => return None,
+    })
+}
+
+/// "3,5,-8" to bits of `figaro_dsp::harmony::STEPS`.
+fn parse_steps(s: &str) -> Option<u8> {
+    const NAMES: [&str; 8] = ["-8", "-6", "-5", "-3", "3", "5", "6", "8"];
+    s.split(',').try_fold(0u8, |m, step| NAMES.iter().position(|n| *n == step.trim()).map(|i| m | (1 << i)))
+}
+
+/// "C4,F#3" to exact MIDI notes (C4 = 60).
+fn parse_notes(s: &str) -> Option<u128> {
+    s.split(',').try_fold(0u128, |m, note| {
+        let note = note.trim();
+        let split = note.find(|c: char| c.is_ascii_digit() || c == '-')?;
+        let class = parse_key(&note[..split])? as i32;
+        let octave: i32 = note[split..].parse().ok()?;
+        let n = 12 * (octave + 1) + class;
+        (0..128).contains(&n).then(|| m | (1 << n))
     })
 }
 
@@ -93,8 +117,21 @@ fn run() -> Result<(), String> {
             "--gain" => settings.output_gain_db = num(value("--gain")?)?,
             "--no-limiter" => settings.limiter = false,
             "--ceiling" => settings.limiter_db = num(value("--ceiling")?)?,
+            "--harmony" => {
+                let v = value("--harmony")?;
+                settings.harmony.steps = parse_steps(&v).ok_or(format!("bad steps {v} (like 3,5,-8)"))?;
+                settings.harmony.on = true;
+            }
+            "--harmony-midi" => {
+                let v = value("--harmony-midi")?;
+                settings.harmony.midi = parse_notes(&v).ok_or(format!("bad notes {v} (like C4,E4)"))?;
+                settings.harmony.on = true;
+            }
+            "--blend" => settings.harmony.blend = num(value("--blend")?)?,
+            "--width" => settings.harmony.width = num(value("--width")?)?,
+            "--voice-humanize" => settings.harmony.humanize = num(value("--voice-humanize")?)?,
             "-h" | "--help" => {
-                println!("usage: figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms] [--harmony steps like 3,5,-8 | --harmony-midi notes like C4,E4] [--blend 0..1] [--width 0..1] [--voice-humanize 0..1]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),
@@ -126,17 +163,21 @@ fn run() -> Result<(), String> {
     let latency = engine.latency();
     let mut buf = mono;
     buf.extend(std::iter::repeat(0.0).take(latency));
-    engine.process_block(&mut buf);
+    let stereo = settings.harmony.on;
+    let frames: Vec<(f32, f32)> = buf.iter().map(|&x| engine.process_stereo(x)).collect();
 
     let out_spec = hound::WavSpec {
-        channels: 1,
+        channels: if stereo { 2 } else { 1 },
         sample_rate: spec.sample_rate,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
     let mut writer = hound::WavWriter::create(output, out_spec).map_err(|e| e.to_string())?;
-    for &s in &buf[latency..] {
-        writer.write_sample(s).map_err(|e| e.to_string())?;
+    for &(l, r) in &frames[latency..] {
+        writer.write_sample(l).map_err(|e| e.to_string())?;
+        if stereo {
+            writer.write_sample(r).map_err(|e| e.to_string())?;
+        }
     }
     writer.finalize().map_err(|e| e.to_string())?;
     eprintln!("wrote {output} ({:?}, latency {latency} samples)", settings);

@@ -956,7 +956,7 @@ fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, s
         label_font(10.5),
         fade(theme::DIM),
         1.2,
-        Pos2::new(top_centre.x, top_centre.y + size + 25.0),
+        Pos2::new(top_centre.x, top_centre.y + size + 21.0),
         Align2::CENTER_TOP,
     );
 }

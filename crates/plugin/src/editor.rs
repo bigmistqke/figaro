@@ -992,7 +992,10 @@ fn small_knob_width(ui: &egui::Ui, label: &str) -> f32 {
 fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
     let r = 13.0;
     let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - 18.0), Vec2::new(92.0, 36.0));
-    turn(ui, rect, ui.id().with(("small-knob", label)), param, setter);
+    let id = ui.id().with(("small-knob", label));
+    turn(ui, rect, id, param, setter);
+    let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + 5.0, left_mid.y - 19.0), Vec2::new(60.0, 18.0));
+    let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min);
 
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
@@ -1011,8 +1014,10 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     p.line_segment([c + Vec2::angled(a) * (r - 11.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
 
     let x = left_mid.x + 2.0 * r + 9.0;
-    let value = param.normalized_value_to_string(v, true);
-    p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), fade(theme::TEXT));
+    if !typing {
+        let value = param.normalized_value_to_string(v, true);
+        p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), fade(theme::TEXT));
+    }
     spaced(ui, &label.to_uppercase(), label_font(10.5), fade(theme::DIM), 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
 }
 
@@ -1134,8 +1139,61 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
 /// value), shift-drag for fine steps, double-click for the default.
 fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
     let rect = Rect::from_min_size(Pos2::new(top_centre.x - KNOB_W / 2.0, top_centre.y), Vec2::new(KNOB_W, KNOB_H));
-    turn(ui, rect, ui.id().with(("knob", label)), param, setter);
-    paint_knob(ui, top_centre, param, label, dim);
+    let id = ui.id().with(("knob", label));
+    turn(ui, rect, id, param, setter);
+    let value = Rect::from_center_size(Pos2::new(top_centre.x, top_centre.y + 56.0 + 6.0 + 8.0), Vec2::new(KNOB_W, 18.0));
+    let typing = type_value(ui, value, id, param, setter, egui::Align::Center);
+    paint_knob(ui, top_centre, param, label, dim, typing);
+}
+
+/// Click a knob's value to type one: Enter sets it, Escape or a click
+/// elsewhere leaves it. Returns whether the value is being typed (the
+/// caller then doesn't draw it).
+fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter, align: egui::Align) -> bool {
+    let edit_id = id.with("typing");
+    let typed: Option<String> = ui.memory(|m| m.data.get_temp(edit_id));
+    let mut text = match typed {
+        Some(text) => text,
+        None => {
+            let response = ui
+                .interact(rect, id.with("value"), Sense::click())
+                .on_hover_cursor(CursorIcon::Text)
+                .on_hover_text("Click to type a value");
+            if !response.clicked() {
+                return false;
+            }
+            ui.memory_mut(|m| m.request_focus(edit_id));
+            let text = param.normalized_value_to_string(param.unmodulated_normalized_value(), false);
+            // all of it selected, so typing replaces it
+            let mut state = egui::text_edit::TextEditState::default();
+            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), edit_id);
+            text
+        }
+    };
+    let response = ui.put(
+        rect,
+        egui::TextEdit::singleline(&mut text)
+            .id(edit_id)
+            .font(value_font(13.0))
+            .horizontal_align(align)
+            .margin(egui::Margin::symmetric(4, 1)),
+    );
+    if response.lost_focus() {
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            // as shown, or plain numbers: units and "%" are optional
+            let plain = text.trim().to_lowercase().replace("db", "").replace("ms", "").replace('%', "");
+            let normalized = param.string_to_normalized_value(text.trim()).or_else(|| param.string_to_normalized_value(plain.trim()));
+            if let Some(n) = normalized {
+                set_normalized(setter, param, n);
+            }
+        }
+        ui.memory_mut(|m| m.data.remove::<String>(edit_id));
+    } else {
+        ui.memory_mut(|m| m.data.insert_temp(edit_id, text));
+    }
+    true
 }
 
 /// A knob's handling over `rect`: dragged up and down, shift for fine
@@ -1166,7 +1224,7 @@ fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter
     }
 }
 
-fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool) {
+fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool) {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
     let size = 56.0;
@@ -1187,8 +1245,10 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
     let a = start + span * v;
     p.line_segment([c + Vec2::angled(a) * (r - 16.0), c + Vec2::angled(a) * (r - 9.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
 
-    let value = param.normalized_value_to_string(v, true);
-    p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), fade(theme::TEXT));
+    if !typing {
+        let value = param.normalized_value_to_string(v, true);
+        p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), fade(theme::TEXT));
+    }
     spaced(
         ui,
         &label.to_uppercase(),

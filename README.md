@@ -69,7 +69,7 @@ memory, so restart the DAW to hear a new version.
   *Vibrato* let more of the singer's own movement through.
 - **Tone, Dynamics, Output, Limiter** shape the sound after the tuning.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
-  for the default.
+  for the default. Click a knob's value to type one, and Enter to set it.
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;
   like *Quality* (next to Mode in Vocoder mode), no preset changes it.
 

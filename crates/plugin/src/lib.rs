@@ -300,6 +300,10 @@ impl Default for FigaroParams {
                 .with_step_size(0.5)
                 .with_value_to_string(Arc::new(|v| {
                     if v <= -100.0 { "Off".into() } else { format!("{v:.1}") }
+                }))
+                .with_string_to_value(Arc::new(|s| {
+                    let s = s.trim().to_lowercase();
+                    if s == "off" { Some(-100.0) } else { s.trim_end_matches("db").trim().parse().ok() }
                 })),
             smooth: percent("Smooth", d.smooth),
             consonants: FloatParam::new(
@@ -322,7 +326,11 @@ impl Default for FigaroParams {
                 FloatRange::Skewed { min: 1.0, max: 20.0, factor: FloatRange::skew_factor(-2.0) },
             )
             .with_step_size(0.1)
-            .with_value_to_string(Arc::new(|v| if v <= 1.0 { "Off".into() } else { format!("{v:.1}:1") })),
+            .with_value_to_string(Arc::new(|v| if v <= 1.0 { "Off".into() } else { format!("{v:.1}:1") }))
+            .with_string_to_value(Arc::new(|s| {
+                let s = s.trim().to_lowercase();
+                if s == "off" { Some(1.0) } else { s.trim_end_matches(":1").trim().parse().ok() }
+            })),
             comp_attack: FloatParam::new(
                 "Comp Attack",
                 d.compressor.attack_ms,

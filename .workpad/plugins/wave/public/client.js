@@ -122,7 +122,7 @@ export default function mount(root, { name, tracks, view: initialView }, api) {
       .filter(e => e.type === 'wave:note' && e.data.wave === name)
       .map((e, i) => ({ e, n: i + 1 }))
   const who = e => (e.from === 'cli' ? 'agent' : 'you')
-  // each note's thread is a whiteboard chat of its own, named after the note
+  // each note's thread is a workpad chat of its own, named after the note
   const chatOf = e => `note-${e.id}`
   let shownIds = null
   const threads = new Map() // note id → its element, kept across redraws so the chat stays mounted
@@ -152,7 +152,7 @@ export default function mount(root, { name, tracks, view: initialView }, api) {
         })
         const text = el('div', { className: 'wave-msg-text' }, String(e.data.text ?? ''))
         api.markdown(String(e.data.text ?? '')).then(h => { text.innerHTML = h })
-        if (e.from === 'cli') text.dataset.wbMessage = e.id
+        if (e.from === 'cli') text.dataset.wpMessage = e.id
         const chat = el('div', { className: 'wave-chat' })
         api.blocks(`::chat{name="${chatOf(e)}"}`).then(h => { chat.innerHTML = h })
         thread = el('div', { className: 'wave-note' }, head, text, chat)

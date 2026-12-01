@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "whiteboard": {
-      "command": "whiteboard",
+    "workpad": {
+      "command": "workpad",
       "args": [
         "claude",
         "channel"

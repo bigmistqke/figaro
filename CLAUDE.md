@@ -18,7 +18,7 @@ decision, and is checked by measuring renders against the reference's, then by e
   the analysis tools (below).
 - `tools/auhost`: a small AU host that renders files through the reference.
 - `tools/listen.py`: a plain A/B page for a folder of WAVs.
-- `.whiteboard/`: pages for talking with the user about sound (below).
+- `.workpad/`: pages for talking with the user about sound (below).
 
 ## Build, test, install
 
@@ -73,11 +73,11 @@ changing anything.
 ## Talking about sound with the user
 
 The user listens; numbers don't settle what something sounds like. Put
-renders on a whiteboard page (`whiteboard new`, then a `:::wave` block with
-the WAVs, see `whiteboard docs wave`): the user plays them in sync,
+renders on a workpad page (`workpad new`, then a `:::wave` block with
+the WAVs, see `workpad docs wave`): the user plays them in sync,
 switches between them, and puts notes on stretches of time, which arrive
 through the Claude channel. Reply in the chat under each note. If notes
-don't arrive, `whiteboard status` shows what wasn't received.
+don't arrive, `workpad status` shows what wasn't received.
 
 ## Working agreements
 

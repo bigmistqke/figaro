@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "whiteboard claude hook session"
+            "command": "workpad claude hook session"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "whiteboard claude hook stop"
+            "command": "workpad claude hook stop"
           }
         ]
       }

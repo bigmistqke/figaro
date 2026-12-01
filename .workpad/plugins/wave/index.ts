@@ -8,8 +8,8 @@
 //
 // A note is a `wave:note` event `{ wave, start, end, file, text }` (seconds; `file` is the label of
 // the file that was playing), from the reader or from the agent (to point the reader at a moment).
-// Each note has a whiteboard chat under it, named `note-<the note's event id>`.
-import { definePlugin, html, type DirectiveContext } from '@bigmistqke/whiteboard'
+// Each note has a workpad chat under it, named `note-<the note's event id>`.
+import { definePlugin, html, type DirectiveContext } from '@bigmistqke/workpad'
 
 interface Track {
   label: string
@@ -60,9 +60,9 @@ Each list item is a file, relative to the page: a link (its text is the label) o
 - \`wave:note\` \`{ wave, start, end, file, text }\`: a note on the stretch \`start\`-\`end\`
   (seconds), made while \`file\` (a label) was playing. Handed out to a \`listen\` on the page.
   The agent can make one too, to point the reader at a moment:
-  \`whiteboard append --page <p> --type wave:note --data '{"wave":"consonants","start":0.57,"end":0.68,"text":"listen here"}'\`
+  \`workpad append --page <p> --type wave:note --data '{"wave":"consonants","start":0.57,"end":0.68,"text":"listen here"}'\`
 - Under each note is a chat named \`note-<the note's event id>\`: the talk about that moment.
-  Answer a reader's note there: \`whiteboard append --page <p> --type chat:message --data '{"chat":"note-<id>","text":"…"}'\`
+  Answer a reader's note there: \`workpad append --page <p> --type chat:message --data '{"chat":"note-<id>","text":"…"}'\`
 `
 
 export default function wave() {

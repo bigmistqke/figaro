@@ -1,5 +1,5 @@
-import { defineConfig } from '@bigmistqke/whiteboard'
-import claude from '@bigmistqke/whiteboard/claude'
+import { defineConfig } from '@bigmistqke/workpad'
+import claude from '@bigmistqke/workpad/claude'
 import wave from './plugins/wave/index.ts'
 
 export default defineConfig({

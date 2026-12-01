@@ -66,7 +66,9 @@ fn popup(
             design_clip(ui);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(min_width);
-                add(ui);
+                // rows as wide as the popup: the whole row is the target,
+                // and its highlight spans it
+                ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), add);
             });
         });
     // where a click landed, in design units

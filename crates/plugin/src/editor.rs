@@ -1,25 +1,118 @@
-//! The plugin's window: a preset bar on top, and every control below it in the
-//! groups presets are made of.
+//! The plugin's window, drawn by hand rather than from egui's stock widgets
+//! so it looks like the design: a header with the presets, a one-octave
+//! keyboard that is the scale, and a strip of knobs in the order the sound
+//! passes through them (Tuning, Tone, Dynamics, Output, Limiter).
+//!
+//! Every change goes through the host (begin, set, end), so it is recorded,
+//! undoable and automatable like any edit made in the host.
 
-use crate::presets::{self, Group, Preset, NOT_IN_PRESETS};
-use crate::FigaroParams;
+use crate::presets::{self, Group, Preset};
+use crate::{FigaroParams, ScaleParam};
+use figaro_dsp::Scale;
 use nih_plug::prelude::*;
-use nih_plug_egui::egui::{self, Color32, RichText};
-use nih_plug_egui::{create_egui_editor, widgets::ParamSlider, EguiState};
+use nih_plug_egui::egui::{
+    self, text::LayoutJob, Align2, Color32, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
+    Sense, Shape, Stroke, StrokeKind, TextFormat, Vec2,
+};
+use nih_plug_egui::{create_egui_editor, EguiState};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// The window's size, in points.
+const WIDTH: f32 = 852.0;
+const HEIGHT: f32 = 472.0;
 
 pub fn default_state() -> Arc<EguiState> {
-    EguiState::from_size(620, 600)
+    EguiState::from_size(WIDTH as u32, HEIGHT as u32)
 }
 
-/// What the window remembers while it is open.
+// ---- look --------------------------------------------------------------------------------------
+
+mod theme {
+    use super::Color32;
+    pub const BG: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
+    pub const PANEL: Color32 = Color32::from_rgb(0x1f, 0x21, 0x25);
+    pub const FIELD: Color32 = Color32::from_rgb(0x12, 0x13, 0x16);
+    pub const LINE: Color32 = Color32::from_rgb(0x2c, 0x2f, 0x35);
+    pub const TEXT: Color32 = Color32::from_rgb(0xd9, 0xdc, 0xe1);
+    pub const DIM: Color32 = Color32::from_rgb(0x7d, 0x82, 0x8c);
+    pub const ACCENT: Color32 = Color32::from_rgb(0x7c, 0xc4, 0xff);
+    pub const KNOB_FACE: Color32 = Color32::from_rgb(0x25, 0x28, 0x2d);
+    pub const WHITE_KEY: Color32 = Color32::from_rgb(0x2a, 0x2d, 0x33);
+    pub const BLACK_KEY: Color32 = Color32::from_rgb(0x12, 0x13, 0x16);
+}
+
+/// Sono, built in (SIL OFL, see assets/fonts/Sono-OFL.txt): the
+/// proportional cut, light, for labels; the monospaced cut for values, so
+/// numbers don't jump while a knob turns.
+fn label_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("label".into()))
+}
+fn value_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("value".into()))
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "label".into(),
+        Arc::new(FontData::from_static(include_bytes!("../assets/fonts/SonoSans-Light.ttf"))),
+    );
+    fonts.font_data.insert(
+        "value".into(),
+        Arc::new(FontData::from_static(include_bytes!("../assets/fonts/Sono-Regular.ttf"))),
+    );
+    fonts.families.insert(FontFamily::Name("label".into()), vec!["label".into()]);
+    fonts.families.insert(FontFamily::Name("value".into()), vec!["value".into()]);
+    fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "label".into());
+    fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "value".into());
+    ctx.set_fonts(fonts);
+
+    let mut style = (*ctx.style()).clone();
+    let v = &mut style.visuals;
+    *v = egui::Visuals::dark();
+    v.panel_fill = theme::BG;
+    v.window_fill = theme::PANEL;
+    v.extreme_bg_color = theme::FIELD;
+    v.selection.bg_fill = theme::ACCENT;
+    v.selection.stroke = Stroke::new(1.0_f32, theme::BG);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme::LINE);
+    v.widgets.inactive.weak_bg_fill = theme::FIELD;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme::LINE);
+    v.widgets.hovered.weak_bg_fill = theme::PANEL;
+    v.window_stroke = Stroke::new(1.0_f32, theme::LINE);
+    ctx.set_style(style);
+}
+
+/// `a` mixed into `b` by `t` (0 = all `b`), opaque.
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Text with letter spacing (egui's painter text has none), placed by `align`.
+fn spaced(ui: &egui::Ui, text: &str, font: FontId, color: Color32, spacing: f32, pos: Pos2, align: Align2) -> Rect {
+    let mut job = LayoutJob::default();
+    job.append(text, 0.0, TextFormat { font_id: font, color, extra_letter_spacing: spacing, ..Default::default() });
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let rect = align.anchor_size(pos, galley.size());
+    ui.painter().galley(rect.min, galley, color);
+    rect
+}
+
+fn title(ui: &egui::Ui, text: &str, pos: Pos2) -> Rect {
+    spaced(ui, &text.to_uppercase(), label_font(11.0), theme::ACCENT, 1.6, pos, Align2::LEFT_TOP)
+}
+
+// ---- state -------------------------------------------------------------------------------------
+
+/// What the window keeps while it is open.
 struct State {
     dir: Option<PathBuf>,
     presets: Vec<Preset>,
     save: Option<SaveDialog>,
-    /// Asked once before a user preset is deleted.
-    confirm_delete: bool,
     message: Option<String>,
 }
 
@@ -34,128 +127,194 @@ impl State {
     }
 }
 
-pub fn create(params: Arc<FigaroParams>) -> Option<Box<dyn Editor>> {
+pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>) -> Option<Box<dyn Editor>> {
     let dir = presets::preset_dir();
-    let state = State { presets: presets::all(dir.as_deref()), dir, save: None, confirm_delete: false, message: None };
-    create_egui_editor(params.editor_state.clone(), state, |_, _| {}, move |ctx, setter, state| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            preset_bar(ui, &params, setter, state);
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for group in Group::ALL {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(group.label()).strong().size(15.0));
-                    egui::Grid::new(group.label()).num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                        for id in group.ids() {
-                            control(ui, &params, setter, id);
-                            ui.end_row();
-                        }
-                    });
-                }
-                ui.add_space(6.0);
-                ui.label(RichText::new("Engine").strong().size(15.0));
-                egui::Grid::new("engine").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                    for id in NOT_IN_PRESETS {
-                        control(ui, &params, setter, id);
-                        ui.end_row();
-                    }
-                });
-                ui.label(
-                    RichText::new(
-                        "These are in no preset. Lookahead changes the plugin's latency; \
-                         Vocoder Detail trades detail for processor time (Low is cheapest).",
-                    )
-                    .weak(),
+    let state = State { presets: presets::all(dir.as_deref()), dir, save: None, message: None };
+    create_egui_editor(
+        params.editor_state.clone(),
+        state,
+        |ctx, _| install_fonts(ctx),
+        move |ctx, setter, state| {
+            // The sung note moves while the window is open: keep it fresh.
+            ctx.request_repaint_after(Duration::from_millis(33));
+            egui::CentralPanel::default().frame(egui::Frame::default().fill(theme::BG)).show(ctx, |ui| {
+                let origin = ui.max_rect().min;
+                header(ui, origin, &params, setter, state);
+                scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter);
+                keyboard(
+                    ui,
+                    Rect::from_min_size(origin + Vec2::new(16.0, 98.0), Vec2::new(WIDTH - 32.0, 100.0)),
+                    &params,
+                    setter,
+                    sung.load(Ordering::Relaxed),
                 );
+                strip(ui, origin + Vec2::new(0.0, 214.0), &params, setter);
             });
-        });
-        save_dialog(ctx, &params, state);
-    })
+            save_dialog(ctx, &params, state);
+        },
+    )
 }
 
-// ---- presets -----------------------------------------------------------------------------------
+// ---- header and presets ------------------------------------------------------------------------
 
-fn preset_bar(ui: &mut egui::Ui, params: &FigaroParams, setter: &ParamSetter, state: &mut State) {
+fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter, state: &mut State) {
+    let bar = Rect::from_min_size(o, Vec2::new(WIDTH, 48.0));
+    ui.painter().rect_filled(bar, 0.0, theme::PANEL);
+    ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
+    spaced(ui, "FIGARO", value_font(14.0), theme::TEXT, 2.0, Pos2::new(o.x + 18.0, bar.center().y), Align2::LEFT_CENTER);
+
     let current_name = params.preset_name.read().map(|n| n.clone()).unwrap_or_default();
     let current = state.presets.iter().position(|p| p.name == current_name);
     let changed = current.is_some_and(|i| differs(&state.presets[i], params));
 
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Preset").strong());
-        let step = |by: isize| -> Option<usize> {
-            let n = state.presets.len() as isize;
-            (n > 0).then(|| match current {
-                Some(i) => (i as isize + by).rem_euclid(n) as usize,
-                None => if by > 0 { 0 } else { (n - 1) as usize },
-            })
-        };
-        let mut pick = None;
-        if ui.button("◀").clicked() {
-            pick = step(-1);
-        }
-        let shown = match current {
-            Some(i) => format!("{}{}", state.presets[i].name, if changed { " *" } else { "" }),
-            None => "(none)".into(),
-        };
-        egui::ComboBox::from_id_salt("preset").width(200.0).selected_text(shown).show_ui(ui, |ui| {
-            for (i, p) in state.presets.iter().enumerate() {
-                let label = format!("{}   {}", p.name, groups_text(p));
-                if ui.selectable_label(current == Some(i), label).clicked() {
-                    pick = Some(i);
-                }
-            }
-        });
-        if ui.button("▶").clicked() {
-            pick = step(1);
-        }
-        if let Some(i) = pick {
-            load(&state.presets[i], params, setter);
-            state.confirm_delete = false;
-            state.message = None;
-        }
+    // From the right: ···, Save…, then the preset box with ◀ name ▶.
+    let y = bar.center().y;
+    let more = Rect::from_center_size(Pos2::new(o.x + WIDTH - 34.0, y), Vec2::new(30.0, 28.0));
+    let save = Rect::from_min_max(Pos2::new(more.left() - 80.0, y - 14.0), Pos2::new(more.left() - 8.0, y + 14.0));
+    let preset = Rect::from_min_max(Pos2::new(save.left() - 228.0, y - 14.0), Pos2::new(save.left() - 8.0, y + 14.0));
 
-        if ui.button("Save…").clicked() {
-            let base = current.map(|i| &state.presets[i]);
-            let name = base.filter(|p| !p.builtin).map(|p| p.name.clone()).unwrap_or_default();
-            let held = base.map(|p| p.groups()).unwrap_or_default();
-            state.save = Some(SaveDialog {
-                name,
-                groups: Group::ALL
-                    .into_iter()
-                    .map(|g| (g, if held.is_empty() { g != Group::Key } else { held.contains(&g) }))
-                    .collect(),
-            });
+    // the preset box
+    let p = ui.painter();
+    p.rect_filled(preset, 4.0, theme::FIELD);
+    p.rect_stroke(preset, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    let prev = Rect::from_min_size(preset.min, Vec2::new(28.0, preset.height()));
+    let next = Rect::from_min_size(Pos2::new(preset.right() - 28.0, preset.top()), Vec2::new(28.0, preset.height()));
+    let name = Rect::from_min_max(Pos2::new(prev.right(), preset.top()), Pos2::new(next.left(), preset.bottom()));
+    triangle(ui, prev.center(), 4.5, Dir::Left, theme::DIM);
+    triangle(ui, next.center(), 4.5, Dir::Right, theme::DIM);
+    let shown = match current {
+        Some(i) => format!("{}{}", state.presets[i].name, if changed { " *" } else { "" }),
+        None => "(none)".into(),
+    };
+    ui.painter().text(name.center(), Align2::CENTER_CENTER, shown, value_font(13.5), theme::TEXT);
+
+    let mut pick = None;
+    let step = |by: isize| -> Option<usize> {
+        let n = state.presets.len() as isize;
+        (n > 0).then(|| match current {
+            Some(i) => (i as isize + by).rem_euclid(n) as usize,
+            None => if by > 0 { 0 } else { (n - 1) as usize },
+        })
+    };
+    if ui.interact(prev, ui.id().with("prev"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        pick = step(-1);
+    }
+    if ui.interact(next, ui.id().with("next"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        pick = step(1);
+    }
+
+    // the list, under the name
+    let name_response = ui.interact(name, ui.id().with("preset-name"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let list_id = ui.id().with("preset-list");
+    if name_response.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(list_id));
+    }
+    let mut delete = None;
+    egui::popup_below_widget(ui, list_id, &name_response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.set_min_width(name.width() + 56.0);
+        for (i, p) in state.presets.iter().enumerate() {
+            let groups: Vec<&str> = p.groups().into_iter().map(Group::label).collect();
+            let text = egui::RichText::new(format!("{}   ·   {}", p.name, groups.join(" ")));
+            if ui.selectable_label(current == Some(i), text).clicked() {
+                pick = Some(i);
+            }
         }
-        let user = current.filter(|&i| !state.presets[i].builtin);
-        let delete = if state.confirm_delete { "Really delete?" } else { "Delete" };
-        if ui.add_enabled(user.is_some(), egui::Button::new(delete)).clicked() {
-            if !state.confirm_delete {
-                state.confirm_delete = true;
-            } else if let (Some(i), Some(dir)) = (user, state.dir.clone()) {
-                let name = state.presets[i].name.clone();
-                state.message = presets::delete_user(&dir, &name).err().map(|e| format!("Couldn't delete: {e}"));
-                state.confirm_delete = false;
-                state.reload();
+        ui.separator();
+        if let Some(i) = current.filter(|&i| !state.presets[i].builtin) {
+            if ui.button(format!("Delete \"{}\"", state.presets[i].name)).clicked() {
+                delete = Some(i);
             }
         }
         if let Some(dir) = &state.dir {
-            if ui.button("Folder").on_hover_text(dir.display().to_string()).clicked() {
+            if ui.button("Open the presets folder").on_hover_text(dir.display().to_string()).clicked() {
                 let _ = std::fs::create_dir_all(dir);
                 let _ = std::process::Command::new("open").arg(dir).spawn();
             }
         }
     });
-    if let Some(i) = current {
-        let held: Vec<&str> = state.presets[i].groups().into_iter().map(Group::label).collect();
-        ui.label(RichText::new(format!("Holds: {}", held.join(", "))).weak());
+    if let Some(i) = pick {
+        load(&state.presets[i], params, setter);
+        state.message = None;
     }
+    if let (Some(i), Some(dir)) = (delete, state.dir.clone()) {
+        let name = state.presets[i].name.clone();
+        state.message = presets::delete_user(&dir, &name).err().map(|e| format!("Couldn't delete: {e}"));
+        state.reload();
+    }
+
+    // Save…
+    if button(ui, save, "Save…", "save").clicked() {
+        let base = current.map(|i| &state.presets[i]);
+        let held = base.map(|p| p.groups()).unwrap_or_default();
+        state.save = Some(SaveDialog {
+            name: base.filter(|p| !p.builtin).map(|p| p.name.clone()).unwrap_or_default(),
+            groups: Group::ALL
+                .into_iter()
+                .map(|g| (g, if held.is_empty() { g != Group::Key } else { held.contains(&g) }))
+                .collect(),
+        });
+    }
+
+    // ··· : the per-track engine settings no preset holds
+    let more_response = button(ui, more, "", "more");
+    for k in -1..=1 {
+        ui.painter().circle_filled(more.center() + Vec2::new(k as f32 * 5.0, 0.0), 1.6, theme::DIM);
+    }
+    let more_id = ui.id().with("more-menu");
+    if more_response.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(more_id));
+    }
+    egui::popup_below_widget(ui, more_id, &more_response, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+        ui.set_min_width(240.0);
+        ui.label(egui::RichText::new("For this track; in no preset").color(theme::DIM));
+        ui.add_space(4.0);
+        ui.label("Vocoder Detail");
+        ui.horizontal(|ui| {
+            for (i, name) in ["High", "Medium", "Low"].into_iter().enumerate() {
+                let n = i as f32 / 2.0;
+                let on = (params.detail.unmodulated_normalized_value() - n).abs() < 0.25;
+                if ui.selectable_label(on, name).clicked() {
+                    set_normalized(setter, &params.detail, n);
+                }
+            }
+        });
+        ui.label(egui::RichText::new("Low measures the voice less often: cheaper.").color(theme::DIM).small());
+        ui.add_space(6.0);
+        ui.label("Lookahead (changes the latency)");
+        ui.add(nih_plug_egui::widgets::ParamSlider::for_param(&params.lookahead, setter).with_width(220.0));
+    });
+
     if let Some(m) = &state.message {
-        ui.colored_label(Color32::LIGHT_RED, m);
+        ui.painter().text(Pos2::new(o.x + 110.0, y), Align2::LEFT_CENTER, m, label_font(11.0), Color32::LIGHT_RED);
     }
 }
 
-fn groups_text(p: &Preset) -> String {
-    p.groups().into_iter().map(Group::label).collect::<Vec<_>>().join(" · ")
+/// A small boxed button, the header's style.
+fn button(ui: &mut egui::Ui, rect: Rect, text: &str, id: &str) -> egui::Response {
+    let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let fill = if response.hovered() { theme::PANEL } else { theme::FIELD };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    if !text.is_empty() {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, label_font(13.0), theme::TEXT);
+    }
+    response
+}
+
+#[derive(Clone, Copy)]
+enum Dir {
+    Left,
+    Right,
+    Down,
+}
+
+fn triangle(ui: &egui::Ui, c: Pos2, r: f32, dir: Dir, color: Color32) {
+    let points = match dir {
+        Dir::Left => vec![c + Vec2::new(-r, 0.0), c + Vec2::new(r * 0.7, -r), c + Vec2::new(r * 0.7, r)],
+        Dir::Right => vec![c + Vec2::new(r, 0.0), c + Vec2::new(-r * 0.7, -r), c + Vec2::new(-r * 0.7, r)],
+        Dir::Down => vec![c + Vec2::new(0.0, r * 0.7), c + Vec2::new(-r, -r * 0.5), c + Vec2::new(r, -r * 0.5)],
+    };
+    ui.painter().add(Shape::convex_polygon(points, color, Stroke::NONE));
 }
 
 /// Whether any control the preset holds has moved from the preset's value.
@@ -182,33 +341,30 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let mut close = false;
     let mut saved = None;
     let mut error = None;
-    egui::Window::new("Save preset").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
+    egui::Window::new("Save preset").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
         ctx,
         |ui| {
             ui.horizontal(|ui| {
                 ui.label("Name");
-                ui.text_edit_singleline(&mut dialog.name).request_focus();
+                ui.text_edit_singleline(&mut dialog.name);
             });
             ui.add_space(4.0);
             ui.label("Holds the controls of:");
             for (g, on) in dialog.groups.iter_mut() {
-                ui.checkbox(on, format!("{}  ({})", g.label(), g.ids().len()));
+                ui.checkbox(on, g.label());
             }
-            ui.label(RichText::new("Loading it changes only these; the rest stay as they are.").weak());
+            ui.label(egui::RichText::new("Loading it changes only these; the rest stay as they are.").color(theme::DIM));
             let name = dialog.name.trim().to_string();
             let groups: Vec<Group> = dialog.groups.iter().filter(|(_, on)| *on).map(|(g, _)| *g).collect();
-            let replaces = state.presets.iter().any(|p| !p.builtin && p.name.eq_ignore_ascii_case(&name));
-            if replaces {
-                ui.label(RichText::new(format!("Replaces your preset \"{name}\".")).color(Color32::YELLOW));
+            if state.presets.iter().any(|p| !p.builtin && p.name.eq_ignore_ascii_case(&name)) {
+                ui.label(egui::RichText::new(format!("Replaces your preset \"{name}\".")).color(theme::ACCENT));
             }
             ui.horizontal(|ui| {
-                let ok = !name.is_empty() && !groups.is_empty();
-                if ui.add_enabled(ok, egui::Button::new("Save")).clicked() {
+                if ui.add_enabled(!name.is_empty() && !groups.is_empty(), egui::Button::new("Save")).clicked() {
                     if state.presets.iter().any(|p| p.builtin && p.name.eq_ignore_ascii_case(&name)) {
                         error = Some(format!("\"{name}\" is a built-in preset: pick another name."));
                     } else if let Some(dir) = &state.dir {
-                        let preset = Preset::capture(&name, params, &groups);
-                        match presets::save_user(dir, &preset) {
+                        match presets::save_user(dir, &Preset::capture(&name, params, &groups)) {
                             Ok(_) => saved = Some(name.clone()),
                             Err(e) => error = Some(format!("Couldn't save: {e}")),
                         }
@@ -241,85 +397,345 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     }
 }
 
-// ---- controls ----------------------------------------------------------------------------------
+// ---- scale: the key and scale menus, and the keyboard -------------------------------------------
 
-/// A row: the control's name, then a widget that fits it (a menu for a
-/// choice, a checkbox for on/off, a slider for the rest).
-fn control(ui: &mut egui::Ui, p: &FigaroParams, setter: &ParamSetter, id: &str) {
-    match id {
-        "mode" => choice(ui, &p.mode, setter),
-        "key" => choice(ui, &p.key, setter),
-        "scale" => choice(ui, &p.scale, setter),
-        "retune" => slider(ui, &p.retune_ms, setter),
-        "amount" => slider(ui, &p.amount, setter),
-        "natural" => slider(ui, &p.naturalness, setter),
-        "humanize" => slider(ui, &p.humanize, setter),
-        "flex" => slider(ui, &p.flex, setter),
-        "vibrato" => slider(ui, &p.vibrato, setter),
-        "mix" => slider(ui, &p.mix, setter),
-        "gate" => slider(ui, &p.gate, setter),
-        "smooth" => slider(ui, &p.smooth, setter),
-        "consonants" => slider(ui, &p.consonants, setter),
-        "comp_thresh" => slider(ui, &p.comp_threshold, setter),
-        "comp_ratio" => slider(ui, &p.comp_ratio, setter),
-        "comp_attack" => slider(ui, &p.comp_attack, setter),
-        "comp_release" => slider(ui, &p.comp_release, setter),
-        "comp_makeup" => slider(ui, &p.comp_makeup, setter),
-        "out" => slider(ui, &p.output_gain, setter),
-        "limit" => toggle(ui, &p.limiter, setter),
-        "ceiling" => slider(ui, &p.ceiling, setter),
-        "lookahead" => slider(ui, &p.lookahead, setter),
-        "detail" => choice(ui, &p.detail, setter),
-        note if note.starts_with("note_") => {
-            const IDS: [&str; 12] =
-                ["note_c", "note_cs", "note_d", "note_ds", "note_e", "note_f", "note_fs", "note_g", "note_gs", "note_a", "note_as", "note_b"];
-            match IDS.iter().position(|i| *i == note) {
-                Some(i) => toggle(ui, p.notes()[i], setter),
-                None => {
-                    ui.label(note);
-                    ui.label("?");
-                }
-            }
+const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const SCALE_NAMES: [&str; 8] =
+    ["Chromatic", "Major", "Minor", "Harmonic Minor", "Major Pentatonic", "Minor Pentatonic", "Blues", "Custom"];
+
+fn set_normalized<P: Param>(setter: &ParamSetter, param: &P, normalized: f32) {
+    setter.begin_set_parameter(param);
+    setter.set_parameter_normalized(param, normalized);
+    setter.end_set_parameter(param);
+}
+
+/// The notes on the keyboard now: the custom notes, or the named scale's.
+fn shown_notes(params: &FigaroParams) -> u16 {
+    match params.scale.value() {
+        ScaleParam::Custom => Scale::Custom(params.custom_notes()).notes(params.key.value() as u8),
+        named => Scale::from(named).notes(params.key.value() as u8),
+    }
+}
+
+/// Switch to a custom scale holding `notes`.
+fn set_custom(params: &FigaroParams, setter: &ParamSetter, notes: u16) {
+    for (i, p) in params.notes().into_iter().enumerate() {
+        let on = notes & (1 << i) != 0;
+        if p.value() != on {
+            setter.begin_set_parameter(p);
+            setter.set_parameter(p, on);
+            setter.end_set_parameter(p);
         }
-        other => {
-            ui.label(other);
-            ui.label("?");
+    }
+    if params.scale.value() != ScaleParam::Custom {
+        setter.begin_set_parameter(&params.scale);
+        setter.set_parameter(&params.scale, ScaleParam::Custom);
+        setter.end_set_parameter(&params.scale);
+    }
+}
+
+fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
+    let t = title(ui, "Scale", Pos2::new(o.x, o.y + 7.0));
+    let key_box = Rect::from_min_size(Pos2::new(t.right() + 14.0, o.y - 4.0), Vec2::new(54.0, 30.0));
+    let key = params.key.value() as usize;
+    if let Some(i) = select(ui, key_box, NOTE_NAMES[key], &NOTE_NAMES, Some(key), "key-menu") {
+        set_normalized(setter, &params.key, i as f32 / 11.0);
+    }
+    let scale_box = Rect::from_min_size(Pos2::new(key_box.right() + 10.0, o.y - 4.0), Vec2::new(176.0, 30.0));
+    let scale = params.scale.value() as usize;
+    if let Some(i) = select(ui, scale_box, SCALE_NAMES[scale], &SCALE_NAMES, Some(scale), "scale-menu") {
+        if i == 7 {
+            // Custom: start from the notes on the keyboard now
+            set_custom(params, setter, shown_notes(params));
+        } else {
+            set_normalized(setter, &params.scale, i as f32 / 7.0);
         }
     }
 }
 
-fn slider<P: Param>(ui: &mut egui::Ui, param: &P, setter: &ParamSetter) {
-    ui.label(param.name());
-    ui.add(ParamSlider::for_param(param, setter).with_width(260.0));
+/// A boxed menu: the current choice and ▾; returns the index picked.
+fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current: Option<usize>, id: &str) -> Option<usize> {
+    let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let p = ui.painter();
+    p.rect_filled(rect, 4.0, theme::FIELD);
+    p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), theme::TEXT);
+    triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, theme::DIM);
+    let popup = ui.id().with(id).with("popup");
+    if response.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup));
+    }
+    let mut picked = None;
+    egui::popup_below_widget(ui, popup, &response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.set_min_width(rect.width());
+        for (i, o) in options.iter().enumerate() {
+            if ui.selectable_label(current == Some(i), egui::RichText::new(*o).font(value_font(14.0))).clicked() {
+                picked = Some(i);
+            }
+        }
+    });
+    picked
 }
 
-fn choice<P: Param>(ui: &mut egui::Ui, param: &P, setter: &ParamSetter) {
-    ui.label(param.name());
-    let steps = param.step_count().unwrap_or(1).max(1);
-    let now = param.unmodulated_normalized_value();
-    egui::ComboBox::from_id_salt(param.name()).width(160.0).selected_text(param.normalized_value_to_string(now, false)).show_ui(
+/// One octave, C to B, that is the scale: lit keys are in it, the dot marks
+/// the root (the key), the outline the note the voice is tuned to now.
+/// Click a key to add or remove it (the scale becomes Custom); shift-click
+/// to make it the root.
+fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &ParamSetter, sung: i32) {
+    let notes = shown_notes(params);
+    let root = params.key.value() as usize;
+    let gap = 3.0;
+    let white_w = (area.width() - 6.0 * gap) / 7.0;
+    const WHITES: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
+    const BLACKS: [(usize, usize); 5] = [(1, 0), (3, 1), (6, 3), (8, 4), (10, 5)]; // note, white key it follows
+    let white_rect = |w: usize| {
+        Rect::from_min_size(Pos2::new(area.left() + w as f32 * (white_w + gap), area.top()), Vec2::new(white_w, area.height()))
+    };
+    let black_w = white_w * 0.58;
+    let black_rect = |w: usize| {
+        let boundary = white_rect(w).right() + gap / 2.0;
+        Rect::from_min_size(Pos2::new(boundary - black_w / 2.0, area.top()), Vec2::new(black_w, area.height() * 0.58))
+    };
+    let sung_class = (sung >= 0).then(|| sung.rem_euclid(12) as usize);
+
+    // which key the pointer is on: black keys sit on top
+    let response = ui.interact(area, ui.id().with("keyboard"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let hit = response.interact_pointer_pos().or(response.hover_pos()).and_then(|pos| {
+        BLACKS
+            .iter()
+            .find(|(_, w)| black_rect(*w).contains(pos))
+            .map(|(n, _)| *n)
+            .or_else(|| WHITES.iter().enumerate().find(|(w, _)| white_rect(*w).contains(pos)).map(|(_, n)| *n))
+    });
+    if response.clicked() {
+        if let Some(n) = hit {
+            if ui.input(|i| i.modifiers.shift) {
+                set_normalized(setter, &params.key, n as f32 / 11.0);
+                if notes & (1 << n) == 0 {
+                    set_custom(params, setter, notes | (1 << n));
+                }
+            } else if notes & (1 << n) != 0 && n != root {
+                set_custom(params, setter, notes & !(1 << n));
+            } else {
+                set_custom(params, setter, notes | (1 << n));
+            }
+        }
+    }
+
+    let draw = |ui: &egui::Ui, rect: Rect, n: usize, black: bool| {
+        let on = notes & (1 << n) != 0;
+        let (base, k) = if black { (theme::BLACK_KEY, 0.30) } else { (theme::WHITE_KEY, 0.22) };
+        let fill = if on { mix(theme::ACCENT, base, k) } else { base };
+        let p = ui.painter();
+        let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
+        p.rect_filled(rect, corners, fill);
+        if black {
+            let line = if on { theme::ACCENT } else { theme::LINE };
+            p.rect_stroke(rect, corners, Stroke::new(1.0_f32, line), StrokeKind::Inside);
+        } else if on {
+            let bottom = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 3.0), rect.max);
+            p.rect_filled(bottom, corners, theme::ACCENT);
+        }
+        if hit == Some(n) && !on {
+            p.rect_filled(rect, corners, Color32::from_white_alpha(6));
+        }
+        if sung_class == Some(n) {
+            p.rect_stroke(rect, corners, Stroke::new(2.0_f32, Color32::WHITE), StrokeKind::Inside);
+        }
+        if n == root {
+            p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
+        }
+        let label = if on {
+            theme::ACCENT
+        } else if black {
+            Color32::from_rgb(0x4a, 0x4e, 0x56)
+        } else {
+            Color32::from_rgb(0x5a, 0x5f, 0x68)
+        };
+        p.text(Pos2::new(rect.center().x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, NOTE_NAMES[n], label_font(12.0), label);
+    };
+    for (w, n) in WHITES.iter().enumerate() {
+        draw(ui, white_rect(w), *n, false);
+    }
+    for (n, w) in BLACKS {
+        draw(ui, black_rect(w), n, true);
+    }
+}
+
+// ---- the strip of knobs ------------------------------------------------------------------------
+
+/// Column widths, as in the design: Tuning, Tone, Dynamics, Output, Limiter.
+const COLUMNS: [f32; 5] = [245.0, 170.0, 245.0, 95.0, 97.0];
+const KNOB_W: f32 = 76.0;
+const KNOB_H: f32 = 96.0;
+const ROW_GAP: f32 = 10.0;
+
+fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
+    let height = HEIGHT - (o.y - ui.max_rect().top());
+    let mut x = o.x;
+    let mut columns = Vec::new();
+    {
+        let p = ui.painter();
+        p.line_segment([o, o + Vec2::new(WIDTH, 0.0)], Stroke::new(1.0_f32, theme::LINE));
+        for (i, w) in COLUMNS.iter().enumerate() {
+            let rect = Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(*w, height));
+            if i + 1 < COLUMNS.len() {
+                p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
+            }
+            columns.push(rect);
+            x += w;
+        }
+    }
+    let pad = 14.0;
+    let top = o.y + pad + 30.0; // under the titles
+    let row2 = top + KNOB_H + ROW_GAP;
+    // centres of n knobs spread over a column, or packed and centred
+    let spread = |col: Rect, n: usize, i: usize| col.left() + pad + (col.width() - 2.0 * pad) * (i as f32 + 0.5) / n as f32;
+    let packed = |col: Rect, n: usize, i: usize| col.center().x + (i as f32 - (n as f32 - 1.0) / 2.0) * KNOB_W;
+
+    // Tuning: Grain | Vocoder beside the title, two rows of three
+    let c = columns[0];
+    title(ui, "Tuning", Pos2::new(c.left() + pad, o.y + pad));
+    mode_switch(ui, Rect::from_min_size(Pos2::new(c.right() - pad - 108.0, o.y + pad - 5.0), Vec2::new(108.0, 24.0)), params, setter);
+    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.amount, "Amount", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.retune_ms, "Retune", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.naturalness, "Natural", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 0), row2), &params.humanize, "Humanize", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 1), row2), &params.flex, "Flex", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 2), row2), &params.vibrato, "Vibrato", setter, false);
+
+    // Tone: Gate, Smooth; Consonants centred under them
+    let c = columns[1];
+    title(ui, "Tone", Pos2::new(c.left() + pad, o.y + pad));
+    knob(ui, Pos2::new(spread(c, 2, 0), top), &params.gate, "Gate", setter, false);
+    knob(ui, Pos2::new(spread(c, 2, 1), top), &params.smooth, "Smooth", setter, false);
+    knob(ui, Pos2::new(c.center().x, row2), &params.consonants, "Consonants", setter, false);
+
+    // Dynamics: Thresh, Ratio, Makeup; Attack, Release centred under them
+    let c = columns[2];
+    title(ui, "Dynamics", Pos2::new(c.left() + pad, o.y + pad));
+    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.comp_threshold, "Thresh", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.comp_ratio, "Ratio", setter, false);
+    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.comp_makeup, "Makeup", setter, false);
+    knob(ui, Pos2::new(packed(c, 2, 0), row2), &params.comp_attack, "Attack", setter, false);
+    knob(ui, Pos2::new(packed(c, 2, 1), row2), &params.comp_release, "Release", setter, false);
+
+    // Output: Mix above Gain
+    let c = columns[3];
+    title(ui, "Output", Pos2::new(c.left() + pad, o.y + pad));
+    knob(ui, Pos2::new(c.center().x, top), &params.mix, "Mix", setter, false);
+    knob(ui, Pos2::new(c.center().x, row2), &params.output_gain, "Gain", setter, false);
+
+    // Limiter: the title and its dot on one line, Ceiling below (dimmed when off)
+    let c = columns[4];
+    let t = title(ui, "Limiter", Pos2::new(c.left() + pad, o.y + pad));
+    let on = params.limiter.value();
+    let dot = Pos2::new(t.right() + 10.0, t.center().y);
+    let dot_response = ui
+        .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" });
+    if on {
+        ui.painter().circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
+        ui.painter().circle_filled(dot, 5.0, theme::ACCENT);
+    } else {
+        ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
+    }
+    if dot_response.clicked() {
+        setter.begin_set_parameter(&params.limiter);
+        setter.set_parameter(&params.limiter, !on);
+        setter.end_set_parameter(&params.limiter);
+    }
+    knob(ui, Pos2::new(c.center().x, top), &params.ceiling, "Ceiling", setter, !on);
+}
+
+/// Grain | Vocoder.
+fn mode_switch(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter) {
+    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
+    let vocoder = params.mode.unmodulated_normalized_value() > 0.5;
+    let half = |second: bool| {
+        let w = rect.width() * if second { 0.56 } else { 0.44 };
+        let x = if second { rect.right() - w } else { rect.left() };
+        Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()))
+    };
+    for (second, name) in [(false, "Grain"), (true, "Vocoder")] {
+        let r = half(second);
+        let on = second == vocoder;
+        let corners = if second {
+            egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }
+        } else {
+            egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }
+        };
+        if on {
+            ui.painter().rect_filled(r, corners, theme::ACCENT);
+        }
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, name, value_font(12.5), if on { theme::BG } else { theme::DIM });
+        if ui.interact(r, ui.id().with(name), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
+            set_normalized(setter, &params.mode, if second { 1.0 } else { 0.0 });
+        }
+    }
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+}
+
+/// A knob, centred on `top_centre.x` with its top at `top_centre.y`:
+/// dragged up and down like a vertical slider (the arc only shows the
+/// value), shift-drag for fine steps, double-click for the default.
+fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
+    let rect = Rect::from_min_size(Pos2::new(top_centre.x - KNOB_W / 2.0, top_centre.y), Vec2::new(KNOB_W, KNOB_H));
+    let id = ui.id().with(("knob", label));
+    let response = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
+
+    if response.double_clicked() {
+        set_normalized(setter, param, param.default_normalized_value());
+    } else {
+        if response.drag_started() {
+            setter.begin_set_parameter(param);
+        }
+        if response.dragged() {
+            let fine = ui.input(|i| i.modifiers.shift);
+            let per_point = if fine { 1.0 / 600.0 } else { 1.0 / 150.0 };
+            // Accumulate in memory: the parameter may snap to steps, so
+            // reading it back each frame would lose small movements.
+            let start: f32 = ui.memory(|m| m.data.get_temp(id)).unwrap_or(param.unmodulated_normalized_value());
+            let value = (start - response.drag_delta().y * per_point).clamp(0.0, 1.0);
+            ui.memory_mut(|m| m.data.insert_temp(id, value));
+            setter.set_parameter_normalized(param, value);
+        }
+        if response.drag_stopped() {
+            setter.end_set_parameter(param);
+            ui.memory_mut(|m| m.data.remove::<f32>(id));
+        }
+    }
+
+    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
+    let v = param.unmodulated_normalized_value();
+    let size = 56.0;
+    let c = Pos2::new(top_centre.x, top_centre.y + size / 2.0);
+    let r = size / 2.0 - 5.0;
+    let start = std::f32::consts::PI * 0.75;
+    let span = std::f32::consts::PI * 1.5;
+    let arc = |from: f32, to: f32| -> Vec<Pos2> {
+        let steps = 40;
+        (0..=steps).map(|i| from + (to - from) * i as f32 / steps as f32).map(|a| c + Vec2::angled(a) * r).collect()
+    };
+    let p = ui.painter();
+    p.add(Shape::line(arc(start, start + span), Stroke::new(4.0_f32, fade(theme::LINE))));
+    if v > 0.001 {
+        p.add(Shape::line(arc(start, start + span * v), Stroke::new(4.0_f32, fade(theme::ACCENT))));
+    }
+    p.circle_filled(c, r - 8.0, fade(theme::KNOB_FACE));
+    let a = start + span * v;
+    p.line_segment([c + Vec2::angled(a) * (r - 16.0), c + Vec2::angled(a) * (r - 9.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
+
+    let value = param.normalized_value_to_string(v, true);
+    p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), fade(theme::TEXT));
+    spaced(
         ui,
-        |ui| {
-            for i in 0..=steps {
-                let n = i as f32 / steps as f32;
-                let on = (n - now).abs() < 0.5 / steps as f32;
-                if ui.selectable_label(on, param.normalized_value_to_string(n, false)).clicked() {
-                    setter.begin_set_parameter(param);
-                    setter.set_parameter_normalized(param, n);
-                    setter.end_set_parameter(param);
-                }
-            }
-        },
+        &label.to_uppercase(),
+        label_font(10.5),
+        fade(theme::DIM),
+        1.2,
+        Pos2::new(top_centre.x, top_centre.y + size + 25.0),
+        Align2::CENTER_TOP,
     );
-}
-
-fn toggle(ui: &mut egui::Ui, param: &BoolParam, setter: &ParamSetter) {
-    ui.label(param.name());
-    let mut on = param.value();
-    let text = if on { "On" } else { "Off" };
-    if ui.checkbox(&mut on, text).changed() {
-        setter.begin_set_parameter(param);
-        setter.set_parameter(param, on);
-        setter.end_set_parameter(param);
-    }
 }

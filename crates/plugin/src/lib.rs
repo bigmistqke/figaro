@@ -5,6 +5,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 use figaro_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, RwLock};
 
 mod editor;
@@ -325,11 +326,14 @@ impl Default for FigaroParams {
 pub struct Figaro {
     params: Arc<FigaroParams>,
     engine: Engine,
+    /// The note (MIDI) the voice is being tuned to right now, or -1: written
+    /// by the audio thread every block, read by the window to light the key.
+    sung: Arc<AtomicI32>,
 }
 
 impl Default for Figaro {
     fn default() -> Self {
-        Self { params: Arc::new(FigaroParams::default()), engine: Engine::new(48_000.0) }
+        Self { params: Arc::new(FigaroParams::default()), engine: Engine::new(48_000.0), sung: Arc::new(AtomicI32::new(-1)) }
     }
 }
 
@@ -396,7 +400,7 @@ impl Plugin for Figaro {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        editor::create(self.params.clone())
+        editor::create(self.params.clone(), self.sung.clone())
     }
 
     fn initialize(
@@ -435,6 +439,8 @@ impl Plugin for Figaro {
                 *s = y;
             }
         }
+        let note = if self.engine.is_asleep() { None } else { self.engine.status().target_note };
+        self.sung.store(note.unwrap_or(-1), Ordering::Relaxed);
         ProcessStatus::Normal
     }
 }

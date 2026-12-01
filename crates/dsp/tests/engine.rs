@@ -1,6 +1,6 @@
-use snaptune_dsp::pitch::PitchDetector;
-use snaptune_dsp::scale::freq_to_midi;
-use snaptune_dsp::{Engine, Scale, Settings, MAX_FREQ, MIN_FREQ};
+use figaro_dsp::pitch::PitchDetector;
+use figaro_dsp::scale::freq_to_midi;
+use figaro_dsp::{Engine, Scale, Settings, MAX_FREQ, MIN_FREQ};
 
 const SR: f32 = 48_000.0;
 
@@ -232,9 +232,9 @@ fn lookahead_changes_latency_and_still_snaps() {
     assert!(engine.set_lookahead_ms(0.0));
     assert!(!engine.set_lookahead_ms(0.0), "unchanged value reports no change");
     let low = engine.latency();
-    assert_eq!(default_latency - low, (SR * snaptune_dsp::DEFAULT_LOOKAHEAD_MS * 0.001) as usize);
+    assert_eq!(default_latency - low, (SR * figaro_dsp::DEFAULT_LOOKAHEAD_MS * 0.001) as usize);
 
-    for ms in [0.0, snaptune_dsp::MAX_LOOKAHEAD_MS] {
+    for ms in [0.0, figaro_dsp::MAX_LOOKAHEAD_MS] {
         engine.set_lookahead_ms(ms);
         let mut out = input.clone();
         engine.process_block(&mut out);
@@ -286,7 +286,7 @@ fn resynthesis_keeps_the_top_end() {
 }
 
 fn vocoder_settings() -> Settings {
-    Settings { mode: snaptune_dsp::Mode::Vocoder, ..dry_settings() }
+    Settings { mode: figaro_dsp::Mode::Vocoder, ..dry_settings() }
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn every_vocoder_detail_snaps_and_keeps_the_level() {
     // Medium and Low measure the voice less often: they must still put a
     // note in key, follow a glide onto semitones, and keep the level of an
     // in-tune note, like High.
-    use snaptune_dsp::Detail;
+    use figaro_dsp::Detail;
     for detail in [Detail::High, Detail::Medium, Detail::Low] {
         let settings = Settings { detail, ..vocoder_settings() };
 

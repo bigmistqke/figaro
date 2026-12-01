@@ -1,6 +1,6 @@
 //! How noise-like renders stay where the dry take is a consonant or breath.
 //!
-//!   cargo run --release -p snaptune-cli --example consonants -- <dry.wav> <render.wav>...
+//!   cargo run --release -p figaro-cli --example consonants -- <dry.wav> <render.wav>...
 //!
 //! Frames are chosen from the dry take: sound present (above -45 dBFS RMS)
 //! but no pitch found, plus the frames within 30 ms of a pitched note's
@@ -17,7 +17,7 @@
 //! with noise.
 
 use realfft::RealFftPlanner;
-use snaptune_dsp::pitch::PitchDetector;
+use figaro_dsp::pitch::PitchDetector;
 
 const FFT: usize = 2048;
 

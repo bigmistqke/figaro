@@ -1,6 +1,6 @@
 //! Find the moments where renders depart most from the dry take.
 //!
-//!   cargo run --release -p snaptune-cli --example moments -- [--band LO-HI] [--from S --to S] <dry.wav> <suspect.wav> [<other.wav>...]
+//!   cargo run --release -p figaro-cli --example moments -- [--band LO-HI] [--from S --to S] <dry.wav> <suspect.wav> [<other.wav>...]
 //!
 //! For every 10 ms frame, measures the 500 Hz - 3 kHz energy (or the --band, in Hz) of each file
 //! relative to the dry take (dB), and the dry take's voicing. Prints the
@@ -10,7 +10,7 @@
 //! but stand out here. All files must be time-aligned with the dry take.
 
 use realfft::RealFftPlanner;
-use snaptune_dsp::pitch::PitchDetector;
+use figaro_dsp::pitch::PitchDetector;
 
 const FFT: usize = 1024;
 

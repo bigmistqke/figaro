@@ -1,4 +1,4 @@
-# Snaptune
+# Figaro
 
 An autotune plugin (VST3 + CLAP, nih-plug, with an egui window: a preset
 bar and every control) made to sound like a reference plugin the user can no
@@ -19,7 +19,7 @@ which is not in git.
   `pitch.rs` is the YIN detector, `scale.rs` the note tracker,
   `dynamics.rs`/`tone.rs` the chain after it. Tests: `crates/dsp/tests/engine.rs`.
 - `crates/plugin`: the nih-plug wrapper (parameters → `Settings`).
-- `crates/cli`: `snaptune in.wav out.wav [--mode … --key … …]`, which renders
+- `crates/cli`: `figaro in.wav out.wav [--mode … --key … …]`, which renders
   a file through the engine; `--help` lists the flags. Its `examples/` are
   the analysis tools (below).
 - `tools/auhost`: a small AU host that renders files through an Audio Unit
@@ -30,11 +30,16 @@ which is not in git.
 ## Build, test, install
 
 ```sh
-cargo test --release -p snaptune-dsp       # write the output to a file; never filter it
-cargo xtask bundle-universal snaptune --release
-cp -R target/bundled/Snaptune.vst3 ~/Library/Audio/Plug-Ins/VST3/
-cp -R target/bundled/Snaptune.clap ~/Library/Audio/Plug-Ins/CLAP/
+cargo test --release -p figaro-dsp       # write the output to a file; never filter it
+cargo xtask bundle-universal figaro --release
+cp -R target/bundled/Figaro.vst3 ~/Library/Audio/Plug-Ins/VST3/
+cp -R target/bundled/Figaro.clap ~/Library/Audio/Plug-Ins/CLAP/
 ```
+
+The plugin was first called Snaptune. Its CLAP and VST3 IDs still say so
+(hosts find a plugin in a saved set by its ID); never change them. An
+installed `Snaptune.vst3`/`.clap` has the same IDs as `Figaro.*`: remove
+the old bundles when installing the new ones.
 
 The universal bundle needs `lipo`, which the sandbox lacks: build it in a
 session started outside the sandbox, or give the user the command. Ableton
@@ -44,10 +49,10 @@ Ableton to hear the new build (a rescan is not enough).
 ## Samples and the reference
 
 `/vendor` (the reference's plugin files), the reference's renders and
-`samples/{dry,snaptune,real}` are not in git: real vocals are the user's,
+`samples/{dry,figaro,real}` are not in git: real vocals are the user's,
 and the reference is not ours to publish.
 
-- `samples/dry`: synthetic sung phrases, from `cargo run -p snaptune-cli
+- `samples/dry`: synthetic sung phrases, from `cargo run -p figaro-cli
   --example gen_samples`. Those rendered by the reference, and its saved
   state: see `CLAUDE.local.md`.
 - `samples/real/dry/take*.wav`: takes from the user's Ableton set
@@ -63,7 +68,7 @@ and the reference is not ours to publish.
 
 ## Analysis tools
 
-All take time-aligned WAVs (`cargo run --release -p snaptune-cli --example <name> -- …`):
+All take time-aligned WAVs (`cargo run --release -p figaro-cli --example <name> -- …`):
 
 | example | answers |
 | --- | --- |

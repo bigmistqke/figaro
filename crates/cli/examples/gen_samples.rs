@@ -1,6 +1,6 @@
 //! Generate synthetic dry "sung" test phrases into samples/dry/.
 //!
-//!   cargo run --release -p snaptune-cli --example gen_samples
+//!   cargo run --release -p figaro-cli --example gen_samples
 //!
 //! Additive source-filter voice: harmonics with a glottal-like roll-off,
 //! shaped by interpolated vowel formants, plus vibrato, jitter, scoops,

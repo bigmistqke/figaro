@@ -7,10 +7,10 @@
 //! ms, percent as 0..1, an enum as its index), keyed by parameter id, so a
 //! preset survives a change to a control's range.
 
-use crate::SnaptuneParams;
+use crate::FigaroParams;
 use nih_plug::prelude::{ParamPtr, Params};
 use serde::{Deserialize, Serialize};
-use snaptune_dsp::{CompressorSettings, Settings};
+use figaro_dsp::{CompressorSettings, Settings};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +76,7 @@ impl Preset {
     }
 
     /// The current values of `groups`' controls.
-    pub fn capture(name: &str, params: &SnaptuneParams, groups: &[Group]) -> Preset {
+    pub fn capture(name: &str, params: &FigaroParams, groups: &[Group]) -> Preset {
         let values = params
             .param_map()
             .into_iter()
@@ -88,7 +88,7 @@ impl Preset {
 
     /// What loading this preset sets: each control it holds, with its new
     /// normalized value. Ids the plugin no longer has are skipped.
-    pub fn changes(&self, params: &SnaptuneParams) -> Vec<(ParamPtr, f32)> {
+    pub fn changes(&self, params: &FigaroParams) -> Vec<(ParamPtr, f32)> {
         params
             .param_map()
             .into_iter()
@@ -163,9 +163,9 @@ pub fn builtin() -> Vec<Preset> {
 pub fn preset_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Snaptune/Presets")
+        home.join("Library/Application Support/Figaro/Presets")
     } else {
-        home.join(".config/snaptune/presets")
+        home.join(".config/figaro/presets")
     })
 }
 
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn every_parameter_is_in_one_group_or_kept_out_on_purpose() {
-        let params = SnaptuneParams::default();
+        let params = FigaroParams::default();
         for (id, _, _) in params.param_map() {
             let groups = Group::ALL.iter().filter(|g| g.ids().contains(&id.as_str())).count();
             if NOT_IN_PRESETS.contains(&id.as_str()) {
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn builtin_presets_hold_valid_values_and_never_the_key() {
-        let params = SnaptuneParams::default();
+        let params = FigaroParams::default();
         for p in builtin() {
             assert!(!p.groups().contains(&Group::Key), "{} changes the key", p.name);
             let changes = p.changes(&params);
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn the_default_preset_is_the_default_sound() {
-        let params = SnaptuneParams::default();
+        let params = FigaroParams::default();
         let current = Preset::capture("now", &params, &[Group::Tuning, Group::Tone, Group::Dynamics, Group::Output]);
         let default = builtin().into_iter().find(|p| p.name == "Default").unwrap();
         for (id, v) in &default.values {
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn capture_holds_only_the_chosen_groups() {
-        let params = SnaptuneParams::default();
+        let params = FigaroParams::default();
         let p = Preset::capture("x", &params, &[Group::Dynamics]);
         assert_eq!(p.groups(), vec![Group::Dynamics]);
         assert_eq!(p.values.len(), Group::Dynamics.ids().len());
@@ -272,9 +272,9 @@ mod tests {
 
     #[test]
     fn user_presets_round_trip_through_files() {
-        let dir = std::env::temp_dir().join(format!("snaptune-presets-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("figaro-presets-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let params = SnaptuneParams::default();
+        let params = FigaroParams::default();
         let p = Preset::capture("My: ambient/1", &params, &[Group::Tone, Group::Output]);
         let path = save_user(&dir, &p).unwrap();
         assert_eq!(path.file_name().unwrap(), "My_ ambient_1.json");

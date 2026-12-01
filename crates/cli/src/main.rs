@@ -1,6 +1,6 @@
-//! Offline renderer: run a WAV file through the Snaptune engine.
+//! Offline renderer: run a WAV file through the Figaro engine.
 //!
-//!   snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
+//!   figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale minor] [--retune 0] [--amount 0.9]
 //!            [--naturalness 0..1] [--humanize ..] [--flex ..] [--vibrato ..]
 //!            [--mix 1] [--gate -55] [--smooth 0.2] [--consonants 2]
 //!            [--comp-threshold -19] [--comp-ratio 1.5] [--comp-attack 141]
@@ -13,7 +13,7 @@
 //! Multi-channel input is summed to mono; output is mono, 32-bit float,
 //! with the engine latency removed so it lines up with the input.
 
-use snaptune_dsp::{Detail, Engine, Mode, Scale, Settings};
+use figaro_dsp::{Detail, Engine, Mode, Scale, Settings};
 use std::process::ExitCode;
 
 fn parse_key(s: &str) -> Option<u8> {
@@ -94,7 +94,7 @@ fn run() -> Result<(), String> {
             "--no-limiter" => settings.limiter = false,
             "--ceiling" => settings.limiter_db = num(value("--ceiling")?)?,
             "-h" | "--help" => {
-                println!("usage: snaptune <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
+                println!("usage: figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

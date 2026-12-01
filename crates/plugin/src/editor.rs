@@ -2,7 +2,7 @@
 //! groups presets are made of.
 
 use crate::presets::{self, Group, Preset, NOT_IN_PRESETS};
-use crate::SnaptuneParams;
+use crate::FigaroParams;
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Color32, RichText};
 use nih_plug_egui::{create_egui_editor, widgets::ParamSlider, EguiState};
@@ -34,7 +34,7 @@ impl State {
     }
 }
 
-pub fn create(params: Arc<SnaptuneParams>) -> Option<Box<dyn Editor>> {
+pub fn create(params: Arc<FigaroParams>) -> Option<Box<dyn Editor>> {
     let dir = presets::preset_dir();
     let state = State { presets: presets::all(dir.as_deref()), dir, save: None, confirm_delete: false, message: None };
     create_egui_editor(params.editor_state.clone(), state, |_, _| {}, move |ctx, setter, state| {
@@ -75,7 +75,7 @@ pub fn create(params: Arc<SnaptuneParams>) -> Option<Box<dyn Editor>> {
 
 // ---- presets -----------------------------------------------------------------------------------
 
-fn preset_bar(ui: &mut egui::Ui, params: &SnaptuneParams, setter: &ParamSetter, state: &mut State) {
+fn preset_bar(ui: &mut egui::Ui, params: &FigaroParams, setter: &ParamSetter, state: &mut State) {
     let current_name = params.preset_name.read().map(|n| n.clone()).unwrap_or_default();
     let current = state.presets.iter().position(|p| p.name == current_name);
     let changed = current.is_some_and(|i| differs(&state.presets[i], params));
@@ -159,11 +159,11 @@ fn groups_text(p: &Preset) -> String {
 }
 
 /// Whether any control the preset holds has moved from the preset's value.
-fn differs(p: &Preset, params: &SnaptuneParams) -> bool {
+fn differs(p: &Preset, params: &FigaroParams) -> bool {
     p.changes(params).into_iter().any(|(ptr, n)| (unsafe { ptr.unmodulated_normalized_value() } - n).abs() > 1e-4)
 }
 
-fn load(p: &Preset, params: &SnaptuneParams, setter: &ParamSetter) {
+fn load(p: &Preset, params: &FigaroParams, setter: &ParamSetter) {
     let ctx = setter.raw_context;
     for (ptr, normalized) in p.changes(params) {
         unsafe {
@@ -177,7 +177,7 @@ fn load(p: &Preset, params: &SnaptuneParams, setter: &ParamSetter) {
     }
 }
 
-fn save_dialog(ctx: &egui::Context, params: &SnaptuneParams, state: &mut State) {
+fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let Some(dialog) = &mut state.save else { return };
     let mut close = false;
     let mut saved = None;
@@ -245,7 +245,7 @@ fn save_dialog(ctx: &egui::Context, params: &SnaptuneParams, state: &mut State) 
 
 /// A row: the control's name, then a widget that fits it (a menu for a
 /// choice, a checkbox for on/off, a slider for the rest).
-fn control(ui: &mut egui::Ui, p: &SnaptuneParams, setter: &ParamSetter, id: &str) {
+fn control(ui: &mut egui::Ui, p: &FigaroParams, setter: &ParamSetter, id: &str) {
     match id {
         "mode" => choice(ui, &p.mode, setter),
         "key" => choice(ui, &p.key, setter),

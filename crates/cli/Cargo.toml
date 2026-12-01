@@ -1,13 +1,13 @@
 [package]
-name = "snaptune-cli"
+name = "figaro-cli"
 version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "snaptune"
+name = "figaro"
 path = "src/main.rs"
 
 [dependencies]
-snaptune-dsp = { path = "../dsp" }
+figaro-dsp = { path = "../dsp" }
 hound = "3"
 realfft = "3"

@@ -2,10 +2,10 @@
 /vendor
 /tools/auhost/auhost
 
-# Regenerate with: cargo run --release -p snaptune-cli --example gen_samples
-# and the snaptune command-line renderer.
+# Regenerate with: cargo run --release -p figaro-cli --example gen_samples
+# and the figaro command-line renderer.
 /samples/dry
-/samples/snaptune
+/samples/figaro
 
 # Real vocal recordings and their renders stay local.
 /samples/real

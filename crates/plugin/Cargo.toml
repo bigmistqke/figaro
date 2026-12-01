@@ -1,5 +1,5 @@
 [package]
-name = "snaptune"
+name = "figaro"
 version = "0.1.0"
 edition = "2021"
 
@@ -7,7 +7,7 @@ edition = "2021"
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
-snaptune-dsp = { path = "../dsp" }
+figaro-dsp = { path = "../dsp" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 serde = { version = "1", features = ["derive"] }

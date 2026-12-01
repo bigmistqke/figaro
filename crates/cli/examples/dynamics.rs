@@ -1,7 +1,7 @@
 //! How renders squash the dynamics of a dry take: the compression curve and
 //! how dense the waveform is.
 //!
-//!   cargo run --release -p snaptune-cli --example dynamics -- [--band LO-HI] <dry.wav> <render.wav>...
+//!   cargo run --release -p figaro-cli --example dynamics -- [--band LO-HI] <dry.wav> <render.wav>...
 //!
 //! For every 20 ms window with sound, the dry take's RMS level against each
 //! render's (renders must be time-aligned with the dry take; the best lag

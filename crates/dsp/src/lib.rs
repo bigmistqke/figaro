@@ -1,4 +1,4 @@
-//! Snaptune DSP core. Knows nothing about plugin formats or GUIs: feed it
+//! Figaro DSP core. Knows nothing about plugin formats or GUIs: feed it
 //! mono samples and settings, get processed samples back.
 
 pub mod dynamics;

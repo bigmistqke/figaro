@@ -1,14 +1,14 @@
 //! Compare renders: pitch behaviour, levels and spectrum.
 //!
-//!   cargo run --release -p snaptune-cli --example analyze -- <file.wav>... [--csv DIR]
+//!   cargo run --release -p figaro-cli --example analyze -- <file.wav>... [--csv DIR]
 //!
 //! For each file prints level stats, how "snapped" the pitch is, which pitch
 //! classes it lands on, and the spectral balance. With --csv, writes a pitch
 //! track per file (time_s, midi) for plotting.
 
 use realfft::RealFftPlanner;
-use snaptune_dsp::pitch::PitchDetector;
-use snaptune_dsp::scale::freq_to_midi;
+use figaro_dsp::pitch::PitchDetector;
+use figaro_dsp::scale::freq_to_midi;
 
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 

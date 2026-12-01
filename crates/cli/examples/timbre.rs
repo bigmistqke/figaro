@@ -1,6 +1,6 @@
 //! Timbral analysis of the voiced (sung) parts of WAV files.
 //!
-//!   cargo run --release -p snaptune-cli --example timbre -- <file.wav>...
+//!   cargo run --release -p figaro-cli --example timbre -- <file.wav>...
 //!
 //! Prints one JSON object per file with:
 //! - `envelope`: mean 1/3-octave spectral envelope (dB, normalised to the
@@ -20,7 +20,7 @@
 //!   `envelope` so the two can be compared directly.
 
 use realfft::RealFftPlanner;
-use snaptune_dsp::pitch::PitchDetector;
+use figaro_dsp::pitch::PitchDetector;
 
 const FFT: usize = 4096;
 const HARMONICS: usize = 12;

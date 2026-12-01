@@ -1,8 +1,8 @@
 [package]
-name = "snaptune-dsp"
+name = "figaro-dsp"
 version = "0.1.0"
 edition = "2021"
-description = "Plugin-framework-independent DSP for the Snaptune pitch corrector"
+description = "Plugin-framework-independent DSP for the Figaro pitch corrector"
 
 [dependencies]
 realfft = "3"

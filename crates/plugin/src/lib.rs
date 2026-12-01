@@ -1,9 +1,9 @@
-//! Thin nih-plug wrapper around `snaptune-dsp`, with a window that has a
+//! Thin nih-plug wrapper around `figaro-dsp`, with a window that has a
 //! preset bar and every control (`editor.rs`).
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
-use snaptune_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use figaro_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::{Arc, RwLock};
 
@@ -92,7 +92,7 @@ impl From<ModeParam> for Mode {
 }
 
 #[derive(Params)]
-pub struct SnaptuneParams {
+pub struct FigaroParams {
     #[id = "mode"]
     pub mode: EnumParam<ModeParam>,
     #[id = "key"]
@@ -160,7 +160,7 @@ fn percent(name: &'static str, default: f32) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
-impl Default for SnaptuneParams {
+impl Default for FigaroParams {
     fn default() -> Self {
         let d = Settings::default();
         Self {
@@ -255,18 +255,18 @@ impl Default for SnaptuneParams {
     }
 }
 
-pub struct Snaptune {
-    params: Arc<SnaptuneParams>,
+pub struct Figaro {
+    params: Arc<FigaroParams>,
     engine: Engine,
 }
 
-impl Default for Snaptune {
+impl Default for Figaro {
     fn default() -> Self {
-        Self { params: Arc::new(SnaptuneParams::default()), engine: Engine::new(48_000.0) }
+        Self { params: Arc::new(FigaroParams::default()), engine: Engine::new(48_000.0) }
     }
 }
 
-impl Snaptune {
+impl Figaro {
     fn settings(&self) -> Settings {
         let p = &self.params;
         Settings {
@@ -298,8 +298,8 @@ impl Snaptune {
     }
 }
 
-impl Plugin for Snaptune {
-    const NAME: &'static str = "Snaptune";
+impl Plugin for Figaro {
+    const NAME: &'static str = "Figaro";
     const VENDOR: &'static str = "bigmistqke";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
@@ -369,7 +369,10 @@ impl Plugin for Snaptune {
     }
 }
 
-impl ClapPlugin for Snaptune {
+impl ClapPlugin for Figaro {
+    // The plugin was first called Snaptune. Hosts find a plugin in a saved
+    // set by these IDs, so they keep that name: changing them would leave
+    // every existing instance unable to load.
     const CLAP_ID: &'static str = "com.bigmistqke.snaptune";
     const CLAP_DESCRIPTION: Option<&'static str> = Some("Hard-snap vocal pitch correction");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
@@ -378,11 +381,12 @@ impl ClapPlugin for Snaptune {
         &[ClapFeature::AudioEffect, ClapFeature::PitchCorrection, ClapFeature::Mono, ClapFeature::Stereo];
 }
 
-impl Vst3Plugin for Snaptune {
+impl Vst3Plugin for Figaro {
+    // Kept from the first name, like CLAP_ID: sets find the plugin by it.
     const VST3_CLASS_ID: [u8; 16] = *b"SnaptuneVocalFx1";
     const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
         &[Vst3SubCategory::Fx, Vst3SubCategory::PitchShift];
 }
 
-nih_export_clap!(Snaptune);
-nih_export_vst3!(Snaptune);
+nih_export_clap!(Figaro);
+nih_export_vst3!(Figaro);

@@ -144,9 +144,24 @@ fn install_fonts(ctx: &egui::Context) {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme::LINE);
     v.widgets.inactive.weak_bg_fill = theme::FIELD;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme::LINE);
-    v.widgets.hovered.weak_bg_fill = theme::PANEL;
+    v.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
+    v.widgets.hovered.bg_stroke = Stroke::new(2.0_f32, hover_color());
+    v.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
+    v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
+    v.widgets.active.bg_stroke = Stroke::new(2.0_f32, hover_color());
+    v.widgets.active.corner_radius = egui::CornerRadius::same(4);
     v.window_stroke = Stroke::new(1.0_f32, theme::LINE);
     ctx.set_style(style);
+}
+
+/// Hover on anything clickable but a knob: a 2-unit outline in white with
+/// a touch of the accent, as on the keys.
+fn hover_outline(ui: &egui::Ui, rect: Rect, corners: impl Into<egui::CornerRadius>) {
+    ui.painter().rect_stroke(rect, corners, Stroke::new(2.0_f32, hover_color()), StrokeKind::Inside);
+}
+
+fn hover_color() -> Color32 {
+    mix(theme::ACCENT, Color32::WHITE, 0.25)
 }
 
 /// `a` mixed into `b` by `t` (0 = all `b`), opaque.
@@ -277,15 +292,26 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
             None => if by > 0 { 0 } else { (n - 1) as usize },
         })
     };
-    if ui.interact(prev, ui.id().with("prev"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+    let prev_response = ui.interact(prev, ui.id().with("prev"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if prev_response.clicked() {
         pick = step(-1);
     }
-    if ui.interact(next, ui.id().with("next"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+    let next_response = ui.interact(next, ui.id().with("next"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if next_response.clicked() {
         pick = step(1);
     }
 
     // the list, under the name
     let name_response = ui.interact(name, ui.id().with("preset-name"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    for (response, rect, corners) in [
+        (&prev_response, prev, egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }),
+        (&name_response, name, egui::CornerRadius::ZERO),
+        (&next_response, next, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }),
+    ] {
+        if response.hovered() {
+            hover_outline(ui, rect, corners);
+        }
+    }
     let list_id = ui.id().with("preset-list");
     if name_response.clicked() {
         ui.memory_mut(|m| m.toggle_popup(list_id));
@@ -398,6 +424,7 @@ fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, 
     let widths = vec![rect.width() / options.len() as f32; options.len()];
     ui.painter().rect_filled(rect, 4.0, fade(theme::FIELD));
     let mut picked = None;
+    let mut hovered = None;
     let mut x = rect.left();
     for (i, (o, w)) in options.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(*w, rect.height()));
@@ -416,7 +443,7 @@ fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, 
         if on {
             ui.painter().rect_filled(r, corners, fade(theme::ACCENT));
         } else if response.hovered() {
-            ui.painter().rect_filled(r, corners, Color32::from_white_alpha(6));
+            hovered = Some((r, corners));
         }
         if i > 0 {
             ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));
@@ -428,6 +455,9 @@ fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, 
         x += w;
     }
     ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
+    if let Some((r, corners)) = hovered {
+        hover_outline(ui, r, corners);
+    }
     picked
 }
 
@@ -448,7 +478,15 @@ fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
             .interact(r, ui.id().with((id, dir as u8)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(hint);
-        triangle(ui, r.center(), 4.0, dir, if response.hovered() { theme::TEXT } else { theme::DIM });
+        triangle(ui, r.center(), 4.0, dir, theme::DIM);
+        if response.hovered() {
+            let corners = if step < 0.0 {
+                egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }
+            } else {
+                egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }
+            };
+            hover_outline(ui, r, corners);
+        }
         if response.clicked() {
             by = step;
         }
@@ -459,11 +497,13 @@ fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
 /// A small boxed button, the header's style.
 fn button(ui: &mut egui::Ui, rect: Rect, text: &str, id: &str) -> egui::Response {
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let fill = if response.hovered() { theme::PANEL } else { theme::FIELD };
-    ui.painter().rect_filled(rect, 4.0, fill);
+    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
     ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
     if !text.is_empty() {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, value_font(13.5), theme::TEXT);
+    }
+    if response.hovered() {
+        hover_outline(ui, rect, 4);
     }
     response
 }
@@ -666,6 +706,9 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
     p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
     p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), theme::TEXT);
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, theme::DIM);
+    if response.hovered() {
+        hover_outline(ui, rect, 4);
+    }
     let popup_id = ui.id().with(id).with("popup");
     if response.clicked() {
         ui.memory_mut(|m| m.toggle_popup(popup_id));
@@ -854,10 +897,10 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             .on_hover_text("Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release.");
         let p = ui.painter();
         p.rect_filled(latch, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
-        if response.hovered() && !lit {
-            p.rect_filled(latch, 4.0, Color32::from_white_alpha(6));
-        }
         p.rect_stroke(latch, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
+        if response.hovered() {
+            hover_outline(ui, latch, 4);
+        }
         p.text(latch.center(), Align2::CENTER_CENTER, "Latch", value_font(12.5), fade(if lit { theme::BG } else { theme::DIM }));
         if response.clicked() {
             setter.begin_set_parameter(&params.harmony_latch);
@@ -897,12 +940,12 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             let p = ui.painter();
             // selected as a switch's option is: solid accent, dark text
             p.rect_filled(cell, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
-            if response.hovered() && !lit {
-                p.rect_filled(cell, 4.0, Color32::from_white_alpha(6));
-            }
             p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
             let color = if lit { theme::BG } else { theme::DIM };
             p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), fade(color));
+            if response.hovered() {
+                hover_outline(ui, cell, 4);
+            }
             if response.clicked() {
                 setter.begin_set_parameter(step);
                 setter.set_parameter(step, !lit);

@@ -13,6 +13,9 @@ pub enum Scale {
     /// Any set of notes: bit `i` set allows pitch class `i` (C = 0 … B = 11),
     /// whatever the key. Made on the plugin's keyboard.
     Custom(u16),
+    /// Exact notes, octave included: bit `n` set allows MIDI note `n` and no
+    /// other octave of it. The notes held on a MIDI keyboard.
+    Exact(u128),
 }
 
 impl Scale {
@@ -22,6 +25,8 @@ impl Scale {
     pub fn notes(self, key: u8) -> u16 {
         let relative = match self {
             Scale::Custom(mask) => return if mask & 0xFFF == 0 { 0xFFF } else { mask & 0xFFF },
+            Scale::Exact(0) => return 0xFFF,
+            Scale::Exact(held) => return (0..128).filter(|n| held & (1 << n) != 0).fold(0, |m, n| m | (1 << (n % 12))),
             named => named.intervals(),
         };
         let key = (key % 12) as u32;
@@ -31,7 +36,7 @@ impl Scale {
     /// Bit `i` set means the pitch class `key + i` is allowed (named scales).
     fn intervals(self) -> u16 {
         let intervals: &[u8] = match self {
-            Scale::Custom(_) => unreachable!("a custom scale has notes, not intervals"),
+            Scale::Custom(_) | Scale::Exact(_) => unreachable!("this scale has notes, not intervals"),
             Scale::Chromatic => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             Scale::Major => &[0, 2, 4, 5, 7, 9, 11],
             Scale::Minor => &[0, 2, 3, 5, 7, 8, 10],
@@ -41,6 +46,14 @@ impl Scale {
             Scale::Blues => &[0, 3, 5, 6, 7, 10],
         };
         intervals.iter().fold(0, |m, &i| m | (1 << i))
+    }
+
+    /// Whether MIDI note `note` is in the scale in `key`.
+    pub fn allows(self, key: u8, note: i32) -> bool {
+        match self {
+            Scale::Exact(held) if held != 0 => (0..128).contains(&note) && held & (1 << note) != 0,
+            _ => allowed(note, self.notes(key)),
+        }
     }
 }
 
@@ -62,12 +75,17 @@ fn allowed(note: i32, notes: u16) -> bool {
 /// stops the output flickering between two notes when the singer sits right
 /// between them.
 pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteresis: f32) -> i32 {
-    let notes = scale.notes(key);
     let centre = midi.round() as i32;
+    // exact notes can be any distance away; a scale repeats every octave,
+    // so one has a note within six semitones
+    let range = match scale {
+        Scale::Exact(held) if held != 0 => 0..=127,
+        _ => centre - 6..=centre + 6,
+    };
     let mut best = centre;
     let mut best_dist = f32::INFINITY;
-    for note in centre - 6..=centre + 6 {
-        if allowed(note, notes) {
+    for note in range {
+        if scale.allows(key, note) {
             let d = (midi - note as f32).abs();
             if d < best_dist {
                 best_dist = d;
@@ -76,7 +94,7 @@ pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteres
         }
     }
     match current {
-        Some(cur) if allowed(cur, notes) => {
+        Some(cur) if scale.allows(key, cur) => {
             if (midi - cur as f32).abs() - best_dist > hysteresis {
                 best
             } else {
@@ -178,7 +196,7 @@ impl NoteTracker {
         // A note the scale no longer has (the scale changed, as when MIDI
         // notes are played) is left at once, without the dwell.
         let note = match self.note {
-            Some(cur) if cur != candidate && (midi - cur as f32).abs() <= 1.0 && allowed(cur, p.scale.notes(p.key)) => {
+            Some(cur) if cur != candidate && (midi - cur as f32).abs() <= 1.0 && p.scale.allows(p.key, cur) => {
                 let waited = match self.pending {
                     Some((n, t)) if n == candidate => t + dt,
                     _ => 0.0,
@@ -203,16 +221,25 @@ impl NoteTracker {
         }
         self.note = Some(note);
 
+        // A note more than half an octave away (exact notes, from MIDI): the
+        // whole octaves of the jump are made in full, and the controls below
+        // act on what's left, as they do with a scale's nearest note.
+        // Measured from the sung pitch: a scale's note is never more than
+        // 6.15 semitones from it (six, plus the hysteresis), so this never
+        // happens with a scale.
+        let away = note as f32 - midi;
+        let octaves = if away.abs() > 6.5 { (away / 12.0).round() * 12.0 } else { 0.0 };
+
         // Flex-tune: fade correction out as the (vibrato-free) pitch moves
         // away from the note.
         let weight = if p.flex > 0.0 {
             let zone = 0.5 - 0.45 * p.flex.clamp(0.0, 1.0);
-            (1.0 - ((slow - note as f32).abs() - zone) / 0.15).clamp(0.0, 1.0)
+            (1.0 - ((slow + octaves - note as f32).abs() - zone) / 0.15).clamp(0.0, 1.0)
         } else {
             1.0
         };
         let target = note as f32 + p.vibrato.clamp(0.0, 1.0) * (midi - slow);
-        let wanted = p.amount.clamp(0.0, 1.0) * weight * (target - midi);
+        let wanted = octaves + p.amount.clamp(0.0, 1.0) * weight * (target - octaves - midi);
 
         let held = ((self.age - 0.12) / 0.25).clamp(0.0, 1.0);
         let retune_ms = p.retune_ms + p.humanize.clamp(0.0, 1.0) * 400.0 * held;
@@ -302,5 +329,35 @@ mod tests {
         assert_eq!(t.current_note(), Some(60));
         t.update(Some(60.4), &only(&[1]), 0.01);
         assert_eq!(t.current_note(), Some(61));
+    }
+
+    #[test]
+    fn exact_notes_keep_their_octave() {
+        // C4 held: a voice singing around C5 or G3 still goes to C4, not to
+        // the nearest C.
+        let c4 = Scale::Exact(1 << 60);
+        assert_eq!(quantize(72.3, 0, c4, None, 0.0), 60);
+        assert_eq!(quantize(55.0, 0, c4, None, 0.0), 60);
+        // C4 and E5 held: the nearer of the two exact notes
+        let two = Scale::Exact((1 << 60) | (1 << 76));
+        assert_eq!(quantize(66.0, 0, two, None, 0.0), 60);
+        assert_eq!(quantize(70.0, 0, two, None, 0.0), 76);
+        assert!(!two.allows(0, 72), "C5 is not held, only C4");
+        // nothing held: every note, like an empty custom scale
+        assert_eq!(quantize(61.2, 0, Scale::Exact(0), None, 0.0), 61);
+    }
+
+    #[test]
+    fn a_note_octaves_away_is_reached_in_whole_octaves_then_by_amount() {
+        // Singing E4 (64) with only C3 (48) held, at 90 %: the octave down is
+        // made in full and 90 % of the remaining 4 semitones, so the output is
+        // 0.4 semitones above C3, as it would be singing E3 towards C3.
+        let mut t = NoteTracker::new();
+        let p = TuneParams { scale: Scale::Exact(1 << 48), amount: 0.9, ..Default::default() };
+        let mut out = 0.0;
+        for _ in 0..20 {
+            out = t.update(Some(64.0), &p, 0.01).unwrap();
+        }
+        assert!((out - 48.4).abs() < 1e-3, "{out}");
     }
 }

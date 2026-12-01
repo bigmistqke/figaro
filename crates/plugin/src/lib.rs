@@ -5,7 +5,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 use figaro_dsp::{CompressorSettings, Detail, Engine, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 use std::sync::{Arc, RwLock};
 
 mod editor;
@@ -75,6 +75,17 @@ pub enum DetailParam {
     High,
     Medium,
     Low,
+}
+
+/// What the tuning follows when no MIDI note is held any more.
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum MidiReleaseParam {
+    /// Keep tuning to the last notes played, until new ones come.
+    #[name = "Keep the last notes"]
+    Hold,
+    /// Go back to the key and scale.
+    #[name = "Back to the scale"]
+    Scale,
 }
 
 impl From<DetailParam> for Detail {
@@ -149,6 +160,10 @@ pub struct FigaroParams {
     /// time, for tracks where that matters more than the last bit of detail.
     #[id = "detail"]
     pub detail: EnumParam<DetailParam>,
+    /// MIDI notes, while held, replace the scale; this says what happens
+    /// once they're all released.
+    #[id = "midi_release"]
+    pub midi_release: EnumParam<MidiReleaseParam>,
     /// The notes of a custom scale, C to B: used when Scale is Custom. The
     /// keyboard in the window sets them.
     #[id = "note_c"]
@@ -305,6 +320,7 @@ impl Default for FigaroParams {
             .with_step_size(1.0)
             .non_automatable(),
             detail: EnumParam::new("Vocoder Detail", DetailParam::High),
+            midi_release: EnumParam::new("MIDI Release", MidiReleaseParam::Hold),
             note_c: BoolParam::new("Note C", false),
             note_cs: BoolParam::new("Note C#", false),
             note_d: BoolParam::new("Note D", false),
@@ -329,22 +345,39 @@ pub struct Figaro {
     /// The note (MIDI) the voice is being tuned to right now, or -1: written
     /// by the audio thread every block, read by the window to light the key.
     sung: Arc<AtomicI32>,
+    /// MIDI notes held now, by note number.
+    held: [bool; 128],
+    /// The pitch classes of the last MIDI notes held (bit 0 = C), kept after
+    /// they're released for MIDI Release's "Keep the last notes".
+    last_held: u16,
+    /// The pitch classes MIDI tunes to right now, 0 when the scale is in
+    /// charge: written by the audio thread, read by the window.
+    midi_notes: Arc<AtomicU16>,
 }
 
 impl Default for Figaro {
     fn default() -> Self {
-        Self { params: Arc::new(FigaroParams::default()), engine: Engine::new(48_000.0), sung: Arc::new(AtomicI32::new(-1)) }
+        Self {
+            params: Arc::new(FigaroParams::default()),
+            engine: Engine::new(48_000.0),
+            sung: Arc::new(AtomicI32::new(-1)),
+            held: [false; 128],
+            last_held: 0,
+            midi_notes: Arc::new(AtomicU16::new(0)),
+        }
     }
 }
 
 impl Figaro {
-    fn settings(&self) -> Settings {
+    /// `midi`: the pitch classes MIDI notes tune to, or 0 for the scale.
+    fn settings(&self, midi: u16) -> Settings {
         let p = &self.params;
         Settings {
             mode: p.mode.value().into(),
             detail: p.detail.value().into(),
             key: p.key.value() as u8,
             scale: match p.scale.value() {
+                _ if midi != 0 => Scale::Custom(midi),
                 ScaleParam::Custom => Scale::Custom(self.params.custom_notes()),
                 named => named.into(),
             },
@@ -392,6 +425,8 @@ impl Plugin for Figaro {
         },
     ];
 
+    const MIDI_INPUT: MidiConfig = MidiConfig::Basic;
+
     type SysExMessage = ();
     type BackgroundTask = ();
 
@@ -400,7 +435,7 @@ impl Plugin for Figaro {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        editor::create(self.params.clone(), self.sung.clone())
+        editor::create(self.params.clone(), self.sung.clone(), self.midi_notes.clone())
     }
 
     fn initialize(
@@ -416,6 +451,8 @@ impl Plugin for Figaro {
 
     fn reset(&mut self) {
         self.engine.reset();
+        self.held = [false; 128];
+        self.last_held = 0;
     }
 
     fn process(
@@ -427,7 +464,26 @@ impl Plugin for Figaro {
         if self.engine.set_lookahead_ms(self.params.lookahead.value()) {
             context.set_latency_samples(self.engine.latency() as u32);
         }
-        let settings = self.settings();
+        // MIDI notes, read once per block: held notes become the scale.
+        while let Some(event) = context.next_event() {
+            match event {
+                NoteEvent::NoteOn { note, velocity, .. } => self.held[note as usize] = velocity > 0.0,
+                NoteEvent::NoteOff { note, .. } | NoteEvent::Choke { note, .. } => self.held[note as usize] = false,
+                _ => {}
+            }
+        }
+        let held = (0..128).filter(|&n| self.held[n]).fold(0u16, |m, n| m | (1 << (n % 12)));
+        if held != 0 {
+            self.last_held = held;
+        }
+        let midi = match (held, self.params.midi_release.value()) {
+            (0, MidiReleaseParam::Hold) => self.last_held,
+            (0, MidiReleaseParam::Scale) => 0,
+            (held, _) => held,
+        };
+        self.midi_notes.store(midi, Ordering::Relaxed);
+
+        let settings = self.settings(midi);
         self.engine.set_settings(settings);
 
         // Vocals are mono: sum the input, process once, write to every channel.

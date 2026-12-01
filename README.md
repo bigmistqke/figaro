@@ -50,6 +50,11 @@ memory, so restart the DAW to hear a new version.
 - **Scale.** Choose a key and a scale, or click keys on the keyboard to
   add or remove notes (the scale becomes *Custom*); shift-click a key to
   make it the root. The note your voice is being tuned to lights up.
+- **MIDI.** Play notes into Figaro and the voice tunes to the notes held
+  instead of the scale, in whichever octave is nearest; the keyboard shows
+  them. What happens when they're released (keep the last notes, or go
+  back to the scale) is in the **···** menu. In Ableton Live, set a MIDI
+  track's *MIDI To* to the vocal track and choose Figaro.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %
   is a hard snap); *Retune* how fast; *Natural*, *Humanize*, *Flex* and
   *Vibrato* let more of the singer's own movement through.
@@ -57,7 +62,8 @@ memory, so restart the DAW to hear a new version.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default.
 - The **···** menu holds settings per track that no preset changes:
-  *Vocoder Detail* and *Lookahead* (which sets the plugin's latency).
+  *Vocoder Detail*, what MIDI does on release, and *Lookahead* (which
+  sets the plugin's latency).
 
 ## Build from source
 

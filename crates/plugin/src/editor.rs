@@ -16,7 +16,7 @@ use nih_plug_egui::egui::{
 };
 use nih_plug_egui::{create_egui_editor, EguiState};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -170,7 +170,7 @@ impl State {
     }
 }
 
-pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>) -> Option<Box<dyn Editor>> {
+pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU16>) -> Option<Box<dyn Editor>> {
     let dir = presets::preset_dir();
     let state = State { presets: presets::all(dir.as_deref()), dir, save: None, message: None };
     create_egui_editor(
@@ -190,12 +190,19 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>) -> Option<Box<dyn
                 ui.painter().rect_filled(layout, 0.0, theme::BG);
                 header(ui, origin, &params, setter, state);
                 scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter);
+                let midi = midi.load(Ordering::Relaxed);
+                if midi != 0 {
+                    // MIDI notes are the scale now: say so at the row's end
+                    let at = Pos2::new(origin.x + WIDTH - 16.0, origin.y + 60.0 - 4.0 + 15.0);
+                    spaced(ui, "MIDI", label_font(11.0), theme::ACCENT, 1.6, at, Align2::RIGHT_CENTER);
+                }
                 keyboard(
                     ui,
                     Rect::from_min_size(origin + Vec2::new(16.0, 98.0), Vec2::new(WIDTH - 32.0, 100.0)),
                     &params,
                     setter,
                     sung.load(Ordering::Relaxed),
+                    midi,
                 );
                 strip(ui, origin + Vec2::new(0.0, 214.0), &params, setter);
             });
@@ -334,6 +341,16 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
             }
         });
         ui.label(egui::RichText::new("Low measures the voice less often: cheaper.").color(theme::DIM).small());
+        ui.add_space(6.0);
+        ui.label("When MIDI notes are released");
+        ui.horizontal(|ui| {
+            for (i, name) in ["Keep the last notes", "Back to the scale"].into_iter().enumerate() {
+                let on = (params.midi_release.unmodulated_normalized_value() - i as f32).abs() < 0.5;
+                if ui.selectable_label(on, name).clicked() {
+                    set_normalized(setter, &params.midi_release, i as f32);
+                }
+            }
+        });
         ui.add_space(6.0);
         ui.label("Lookahead (changes the latency)");
         ui.add(nih_plug_egui::widgets::ParamSlider::for_param(&params.lookahead, setter).with_width(220.0));
@@ -540,9 +557,10 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
 /// One octave, C to B, that is the scale: lit keys are in it, the dot marks
 /// the root (the key), the outline the note the voice is tuned to now.
 /// Click a key to add or remove it (the scale becomes Custom); shift-click
-/// to make it the root.
-fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &ParamSetter, sung: i32) {
-    let notes = shown_notes(params);
+/// to make it the root. While MIDI notes are the scale (`midi`, pitch
+/// classes, non-zero), it shows those and clicks do nothing.
+fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &ParamSetter, sung: i32, midi: u16) {
+    let notes = if midi != 0 { midi } else { shown_notes(params) };
     let root = params.key.value() as usize;
     let gap = 3.0;
     let white_w = (area.width() - 6.0 * gap) / 7.0;
@@ -559,7 +577,11 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
     let sung_class = (sung >= 0).then(|| sung.rem_euclid(12) as usize);
 
     // which key the pointer is on: black keys sit on top
-    let response = ui.interact(area, ui.id().with("keyboard"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let sense = if midi != 0 { Sense::hover() } else { Sense::click() };
+    let mut response = ui.interact(area, ui.id().with("keyboard"), sense);
+    if midi == 0 {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
     let hit = response.interact_pointer_pos().or(response.hover_pos()).and_then(|pos| {
         BLACKS
             .iter()

@@ -837,7 +837,8 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 
     // The layout, on the strip's grid: the ruler's stem (the sung note) on
     // the edge between Tone and Dynamics, its halves either side; one gap
-    // between every two things in the bar (title, dot, menu, ruler, knobs),
+    // between every two things in the bar (dot, menu, ruler, knobs; the
+    // dot sits after its title as the Limiter's does),
     // the last knob ending at the window's margin.
     let widths = column_widths(ui);
     let edge = o.x + widths[0] + widths[1];
@@ -853,9 +854,9 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     });
     let gap = (o.x + WIDTH - 16.0 - ruler_right - knob_ws.iter().sum::<f32>()) / 3.0;
 
-    // title and dot, as the Limiter's, the dot one gap after the title
+    // title and dot, spaced as the Limiter's
     let t = spaced(ui, "HARMONY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x + 16.0, mid), Align2::LEFT_CENTER);
-    let dot = Pos2::new(t.right() + gap + DOT_R, mid);
+    let dot = Pos2::new(t.right() + DOT_SPACE + DOT_R, mid);
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)

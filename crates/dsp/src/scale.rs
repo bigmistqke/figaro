@@ -175,8 +175,10 @@ impl NoteTracker {
         let slow = self.slow2;
 
         let candidate = quantize(midi, p.key, p.scale, self.note, self.hysteresis);
+        // A note the scale no longer has (the scale changed, as when MIDI
+        // notes are played) is left at once, without the dwell.
         let note = match self.note {
-            Some(cur) if cur != candidate && (midi - cur as f32).abs() <= 1.0 => {
+            Some(cur) if cur != candidate && (midi - cur as f32).abs() <= 1.0 && allowed(cur, p.scale.notes(p.key)) => {
                 let waited = match self.pending {
                     Some((n, t)) if n == candidate => t + dt,
                     _ => 0.0,
@@ -285,5 +287,20 @@ mod tests {
         assert_eq!(Scale::Major.notes(2), notes(&[2, 4, 6, 7, 9, 11, 1]));
         assert_eq!(Scale::Minor.notes(9), notes(&[9, 11, 0, 2, 4, 5, 7]));
         assert_eq!(Scale::Custom(notes(&[3])).notes(5), notes(&[3]));
+    }
+
+    #[test]
+    fn a_note_dropped_from_the_scale_is_left_at_once() {
+        // Singing between C and C#, held on C; then the scale becomes only
+        // C# (a MIDI note played): the next update must already be on C#,
+        // not wait out the dwell that guards against vibrato.
+        let mut t = NoteTracker::new();
+        let only = |c: &[u8]| TuneParams { scale: Scale::Custom(notes(c)), ..Default::default() };
+        for _ in 0..10 {
+            t.update(Some(60.4), &only(&[0, 1]), 0.01);
+        }
+        assert_eq!(t.current_note(), Some(60));
+        t.update(Some(60.4), &only(&[1]), 0.01);
+        assert_eq!(t.current_note(), Some(61));
     }
 }

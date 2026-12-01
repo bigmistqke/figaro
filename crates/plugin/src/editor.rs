@@ -20,12 +20,55 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The window's size, in points.
+/// The layout's size, in design units: everything is placed in these.
 const WIDTH: f32 = 852.0;
 const HEIGHT: f32 = 472.0;
+/// How big the window is drawn: design units to points. Every layer
+/// (the window, its menus and dialogs) is scaled by this, input included.
+const SCALE: f32 = 0.75;
 
 pub fn default_state() -> Arc<EguiState> {
-    EguiState::from_size(WIDTH as u32, HEIGHT as u32)
+    EguiState::from_size((WIDTH * SCALE).round() as u32, (HEIGHT * SCALE).round() as u32)
+}
+
+fn scaled(ctx: &egui::Context, layer: egui::LayerId) {
+    ctx.set_transform_layer(layer, egui::emath::TSTransform::from_scaling(SCALE));
+}
+
+/// A popup under `anchor`, at the window's scale (egui's own popups don't
+/// follow a scaled layer). It closes on a click outside it, or, with
+/// `close_on_click`, on any click. Open it with `toggle_popup(id)`.
+fn popup(
+    ctx: &egui::Context,
+    id: egui::Id,
+    anchor: Rect,
+    min_width: f32,
+    close_on_click: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    if !ctx.memory(|m| m.is_popup_open(id)) {
+        return;
+    }
+    scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    let shown = egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(anchor.left_bottom() + Vec2::new(0.0, 4.0))
+        .constrain(false)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_min_width(min_width);
+                add(ui);
+            });
+        });
+    // where a click landed, in design units
+    let click = ctx.input(|i| if i.pointer.any_click() { i.pointer.interact_pos() } else { None });
+    if let Some(global) = click {
+        let local = Pos2::new(global.x / SCALE, global.y / SCALE);
+        let on_anchor = anchor.contains(local); // the anchor's own click toggles it
+        if !on_anchor && (close_on_click || !shown.response.rect.contains(local)) {
+            ctx.memory_mut(|m| m.close_popup());
+        }
+    }
 }
 
 // ---- look --------------------------------------------------------------------------------------
@@ -137,8 +180,14 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>) -> Option<Box<dyn
         move |ctx, setter, state| {
             // The sung note moves while the window is open: keep it fresh.
             ctx.request_repaint_after(Duration::from_millis(33));
+            scaled(ctx, egui::LayerId::background());
             egui::CentralPanel::default().frame(egui::Frame::default().fill(theme::BG)).show(ctx, |ui| {
                 let origin = ui.max_rect().min;
+                // the panel only knows the window's size in points: draw the
+                // whole layout, in design units, under the scale
+                let layout = Rect::from_min_size(origin, Vec2::new(WIDTH, HEIGHT));
+                ui.set_clip_rect(layout);
+                ui.painter().rect_filled(layout, 0.0, theme::BG);
                 header(ui, origin, &params, setter, state);
                 scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter);
                 keyboard(
@@ -210,8 +259,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         ui.memory_mut(|m| m.toggle_popup(list_id));
     }
     let mut delete = None;
-    egui::popup_below_widget(ui, list_id, &name_response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-        ui.set_min_width(name.width() + 56.0);
+    popup(ui.ctx(), list_id, preset, preset.width(), true, |ui| {
         for (i, p) in state.presets.iter().enumerate() {
             let groups: Vec<&str> = p.groups().into_iter().map(Group::label).collect();
             let text = egui::RichText::new(format!("{}   ·   {}", p.name, groups.join(" ")));
@@ -272,8 +320,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     if more_response.clicked() {
         ui.memory_mut(|m| m.toggle_popup(more_id));
     }
-    egui::popup_below_widget(ui, more_id, &more_response, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_min_width(240.0);
+    popup(ui.ctx(), more_id, more, 240.0, false, |ui| {
         ui.label(egui::RichText::new("For this track; in no preset").color(theme::DIM));
         ui.add_space(4.0);
         ui.label("Vocoder Detail");
@@ -349,9 +396,13 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let mut close = false;
     let mut saved = None;
     let mut error = None;
-    egui::Window::new("Save preset").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(
+    let id = egui::Id::new("save-preset");
+    scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    egui::Area::new(id).order(egui::Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(Pos2::new(WIDTH / 2.0, HEIGHT / 2.0)).constrain(false).show(
         ctx,
-        |ui| {
+        |ui| egui::Frame::window(ui.style()).show(ui, |ui| {
+            ui.label(egui::RichText::new("Save preset").strong());
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut dialog.name);
@@ -387,7 +438,7 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
             if let Some(e) = &state.message {
                 ui.colored_label(Color32::LIGHT_RED, e);
             }
-        },
+        }),
     );
     if let Some(e) = error {
         state.message = Some(e);
@@ -469,13 +520,12 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
     p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
     p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), theme::TEXT);
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, theme::DIM);
-    let popup = ui.id().with(id).with("popup");
+    let popup_id = ui.id().with(id).with("popup");
     if response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
     }
     let mut picked = None;
-    egui::popup_below_widget(ui, popup, &response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-        ui.set_min_width(rect.width());
+    popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
         for (i, o) in options.iter().enumerate() {
             if ui.selectable_label(current == Some(i), egui::RichText::new(*o).font(value_font(14.0))).clicked() {
                 picked = Some(i);

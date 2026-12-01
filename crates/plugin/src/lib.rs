@@ -176,8 +176,8 @@ pub struct FigaroParams {
     #[id = "note_b"]
     pub note_b: BoolParam,
 
-    /// The window's size, kept with the host's project.
-    #[persist = "editor-state"]
+    /// The window's state. Not kept with the project: the window has one
+    /// fixed size, and a size saved by an older version would crop it.
     pub editor_state: Arc<EguiState>,
     /// The name of the preset last loaded or saved, kept with the project.
     #[persist = "preset"]

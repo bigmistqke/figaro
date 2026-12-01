@@ -697,9 +697,10 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
 
 /// A key's outline down its sides and round its rounded bottom corners
 /// (radius `r`), open at the top where the key meets the keyboard's edge.
-fn open_outline(p: &egui::Painter, rect: Rect, r: f32, color: Color32) {
+fn open_outline(p: &egui::Painter, rect: Rect, r: f32, width: f32, color: Color32) {
     use std::f32::consts::{FRAC_PI_2, PI};
-    let (left, right, bottom) = (rect.left() + 0.5, rect.right() - 0.5, rect.bottom() - 0.5);
+    let inset = width / 2.0;
+    let (left, right, bottom) = (rect.left() + inset, rect.right() - inset, rect.bottom() - inset);
     // a pixel below the top, so the line's soft end doesn't show above the keyboard
     let top = rect.top() + 1.0;
     let mut points = vec![Pos2::new(left, top), Pos2::new(left, bottom - r)];
@@ -712,7 +713,7 @@ fn open_outline(p: &egui::Painter, rect: Rect, r: f32, color: Color32) {
     arc(&mut points, Pos2::new(left + r, bottom - r), PI);
     arc(&mut points, Pos2::new(right - r, bottom - r), FRAC_PI_2);
     points.push(Pos2::new(right, top));
-    p.add(Shape::line(points, Stroke::new(1.0_f32, color)));
+    p.add(Shape::line(points, Stroke::new(width, color)));
 }
 
 /// One octave, C to B, that is the scale: keys in it are tinted and
@@ -789,11 +790,12 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if black {
             p.rect_stroke(rect, corners, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
         }
-        if on {
-            open_outline(p, rect, 5.0, theme::ACCENT);
-        }
-        if hit == Some(n) && !on {
-            p.rect_filled(rect, corners, Color32::from_white_alpha(6));
+        if hit == Some(n) && midi == 0 {
+            // under the pointer: the outline turns white and thicker, on a
+            // key in the scale or not
+            open_outline(p, rect, 5.0, 2.0, mix(theme::ACCENT, Color32::WHITE, 0.25));
+        } else if on {
+            open_outline(p, rect, 5.0, 1.0, theme::ACCENT);
         }
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);

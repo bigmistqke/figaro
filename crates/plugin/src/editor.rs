@@ -301,13 +301,14 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         ui.separator();
         if let Some(i) = current.filter(|&i| !state.presets[i].builtin) {
             let text = egui::RichText::new(format!("Delete \"{}\"", state.presets[i].name)).font(value_font(13.5));
-            if ui.button(text).clicked() {
+            // rows like the presets', not boxed buttons
+            if ui.selectable_label(false, text).clicked() {
                 delete = Some(i);
             }
         }
         if let Some(dir) = &state.dir {
             let text = egui::RichText::new("Open folder").font(value_font(13.5));
-            if ui.button(text).on_hover_text(dir.display().to_string()).clicked() {
+            if ui.selectable_label(false, text).on_hover_text(dir.display().to_string()).clicked() {
                 let _ = std::fs::create_dir_all(dir);
                 // the system's file manager
                 let opener = if cfg!(target_os = "windows") {

@@ -1,0 +1,76 @@
+# Build the VST3 and CLAP plugins for macOS (universal), Windows and Linux.
+# Pushing a version tag (v0.1.0, ...) publishes them as a GitHub release;
+# running the workflow by hand only builds them, as downloadable artifacts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            name: macos
+            bundle: bundle-universal
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            name: windows
+            bundle: bundle
+            targets: ''
+          - os: ubuntu-22.04
+            name: linux
+            bundle: bundle
+            targets: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgl-dev libjack-dev libx11-xcb-dev libxcb1-dev \
+            libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Bundle
+        run: cargo xtask ${{ matrix.bundle }} figaro --release
+      - name: Zip
+        shell: bash
+        run: |
+          zip_name="Figaro-${GITHUB_REF_NAME}-${{ matrix.name }}.zip"
+          cp LICENSE README.md target/bundled/
+          cd target/bundled
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "../../$zip_name" Figaro.vst3 Figaro.clap LICENSE README.md
+          else
+            # -y keeps the symbolic links inside macOS bundles
+            zip -r -y "../../$zip_name" Figaro.vst3 Figaro.clap LICENSE README.md
+          fi
+          echo "ZIP_NAME=$zip_name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ env.ZIP_NAME }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: '*.zip'
+          generate_release_notes: true

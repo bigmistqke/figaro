@@ -685,7 +685,7 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
 }
 
 /// One octave, C to B, that is the scale: lit keys are in it, the dot marks
-/// the root (the key), the outline the note the voice is tuned to now.
+/// the root (the key), the brightest key is the note the voice is tuned to now.
 /// Click a key to add or remove it (the scale becomes Custom); shift-click
 /// to make it the root. While MIDI notes are the scale (`midi`, pitch
 /// classes, non-zero), it shows those and clicks do nothing.
@@ -736,8 +736,16 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
 
     let draw = |ui: &egui::Ui, rect: Rect, n: usize, black: bool| {
         let on = notes & (1 << n) != 0;
+        let sung = sung_class == Some(n);
         let (base, k) = if black { (theme::BLACK_KEY, 0.30) } else { (theme::WHITE_KEY, 0.22) };
-        let fill = if on { mix(theme::ACCENT, base, k) } else { base };
+        // the key being sung: a brighter blue than the rest of the scale
+        let fill = if sung {
+            mix(theme::ACCENT, base, 0.62)
+        } else if on {
+            mix(theme::ACCENT, base, k)
+        } else {
+            base
+        };
         let p = ui.painter();
         let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
         p.rect_filled(rect, corners, fill);
@@ -751,13 +759,12 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if hit == Some(n) && !on {
             p.rect_filled(rect, corners, Color32::from_white_alpha(6));
         }
-        if sung_class == Some(n) {
-            p.rect_stroke(rect, corners, Stroke::new(2.0_f32, Color32::WHITE), StrokeKind::Inside);
-        }
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if on {
+        let label = if sung {
+            theme::BG
+        } else if on {
             theme::ACCENT
         } else if black {
             Color32::from_rgb(0x4a, 0x4e, 0x56)

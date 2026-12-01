@@ -331,7 +331,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     }
 
     // Save…
-    if button(ui, save, "Save…", "save").clicked() {
+    if button(ui, save, "Save", "save").clicked() {
         let base = current.map(|i| &state.presets[i]);
         let held = base.map(|p| p.groups()).unwrap_or_default();
         state.save = Some(SaveDialog {
@@ -477,7 +477,7 @@ fn button(ui: &mut egui::Ui, rect: Rect, text: &str, id: &str) -> egui::Response
     ui.painter().rect_filled(rect, 4.0, fill);
     ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
     if !text.is_empty() {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, label_font(13.0), theme::TEXT);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, value_font(13.5), theme::TEXT);
     }
     response
 }

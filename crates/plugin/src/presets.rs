@@ -162,8 +162,12 @@ pub fn builtin() -> Vec<Preset> {
 
 // ---- the user's presets --------------------------------------------------------------------------
 
-/// Where the user's presets live, shared by every host.
+/// Where the user's presets live, shared by every host: the system's
+/// place for application data.
 pub fn preset_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        return Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Figaro").join("Presets"));
+    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Figaro/Presets")

@@ -228,7 +228,15 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         if let Some(dir) = &state.dir {
             if ui.button("Open the presets folder").on_hover_text(dir.display().to_string()).clicked() {
                 let _ = std::fs::create_dir_all(dir);
-                let _ = std::process::Command::new("open").arg(dir).spawn();
+                // the system's file manager
+                let opener = if cfg!(target_os = "windows") {
+                    "explorer"
+                } else if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                let _ = std::process::Command::new(opener).arg(dir).spawn();
             }
         }
     });

@@ -1,28 +1,42 @@
 # Figaro
 
-A hard-snap vocal pitch corrector, as a VST3 and CLAP plugin for macOS,
-Windows and Linux. Built for the robotic, glassy, in-your-face tuned vocal:
-every note snapped onto the scale, with the controls to loosen it up when
-you want it more human.
+Figaro is a VST3 and CLAP plugin for macOS, Windows and Linux that
+corrects the pitch of a vocal. It finds the note being sung, picks the
+nearest note in the chosen scale, and shifts the voice onto it. At its
+default settings the correction is instant and covers 90 % of the
+distance to the note, which gives the hard, robotic tuned-vocal sound; the
+Tuning controls make it slower and lighter for a more natural result.
 
 <p align="center">
   <img src="docs/figaro.png" alt="Figaro's window: a preset bar, the scale on a keyboard, and the Tuning, Tone, Dynamics, Output and Limiter controls" width="685">
 </p>
 
-- **Two ways to move the voice.** *Grain* shifts the real voice in
-  pitch-synchronous grains and keeps its breath and texture. *Vocoder*
-  rebuilds the voice from steady harmonics below 4 kHz, with the original
-  top end on top: cleaner, more synthetic.
-- **A keyboard that is the scale.** Pick a key and scale, or click notes on
-  and off to make your own.
-- **Presets** that hold only the parts you choose: save one without the
-  Key group and loading it never touches your key or scale. Presets are
-  files shared by every DAW on the machine.
-- **A tone and dynamics chain** after the tuning: gate, a shelf that softens
-  consonants and breaths, consonant level, compressor, output gain and a
-  limiter.
-- **Light on the processor.** A silent track costs next to nothing, and
-  *Vocoder Detail* trades a little detail for less processor time.
+## How it works
+
+**Pitch detection.** The pitch is measured continuously with the YIN
+method. Each measurement is matched to a note of the scale.
+
+**Shifting the voice.** There are two modes:
+
+- *Grain* cuts the voice into short pieces, one per vocal cycle, and
+  overlaps them closer together or further apart to raise or lower the
+  pitch. The voice keeps its own texture and breath.
+- *Vocoder* analyses the voice and rebuilds everything below 4 kHz from
+  pure harmonics at the target pitch, then adds the original sound above
+  4 kHz back on top. The result is smoother and sounds more synthetic.
+
+**After the tuning**, the signal passes through a gate, a high shelf that
+softens consonants and breaths, a level control for consonants, a
+compressor, an output gain and a limiter, in that order.
+
+**Presets.** A preset stores groups of settings (Key, Tuning, Tone,
+Dynamics, Output), and you choose which groups when saving. A preset saved
+without the Key group leaves the key and scale alone when it is loaded.
+Presets are files on disk, so every DAW on the computer sees the same ones.
+
+**Processor use.** When the track is silent, Figaro stops processing until
+sound returns. In Vocoder mode, the *Vocoder Detail* setting lowers the
+analysis rate to use less processor time, at a small cost in detail.
 
 ## Install
 

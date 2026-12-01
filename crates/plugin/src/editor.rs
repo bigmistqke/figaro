@@ -145,19 +145,19 @@ fn install_fonts(ctx: &egui::Context) {
     v.widgets.inactive.weak_bg_fill = theme::FIELD;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme::LINE);
     v.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
-    v.widgets.hovered.bg_stroke = Stroke::new(2.0_f32, hover_color());
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, hover_color());
     v.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
     v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
-    v.widgets.active.bg_stroke = Stroke::new(2.0_f32, hover_color());
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, hover_color());
     v.widgets.active.corner_radius = egui::CornerRadius::same(4);
     v.window_stroke = Stroke::new(1.0_f32, theme::LINE);
     ctx.set_style(style);
 }
 
-/// Hover on anything clickable but a knob: a 2-unit outline in white with
-/// a touch of the accent, as on the keys.
+/// Hover on anything clickable but a knob or a key: a 1-unit outline in
+/// white with a touch of the accent (the keys' is 2 units).
 fn hover_outline(ui: &egui::Ui, rect: Rect, corners: impl Into<egui::CornerRadius>) {
-    ui.painter().rect_stroke(rect, corners, Stroke::new(2.0_f32, hover_color()), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, corners, Stroke::new(1.0_f32, hover_color()), StrokeKind::Inside);
 }
 
 fn hover_color() -> Color32 {
@@ -879,8 +879,22 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         setter.end_set_parameter(&params.harmony);
     }
 
+    // The layout, on the strip's grid: the ruler's stem (the sung note) on
+    // the edge between Tone and Dynamics, its halves either side; one gap
+    // from the switch to the ruler, from the ruler to the first knob and
+    // between the knobs, the last ending at the window's margin.
+    let widths = column_widths(ui);
+    let edge = o.x + widths[0] + widths[1];
+    let (cell_w, cell_gap, stem_w, stem_gap) = (29.0, 3.0, 6.0, 7.0);
+    let half = 4.0 * cell_w + 3.0 * cell_gap;
+    let ruler_left = edge - stem_w / 2.0 - stem_gap - half;
+    let ruler_right = edge + stem_w / 2.0 + stem_gap + half;
+    const KNOBS: [&str; 3] = ["Humanize", "Blend", "Width"];
+    let knob_ws = KNOBS.map(|label| small_knob_width(ui, label));
+    let gap = (o.x + WIDTH - 16.0 - ruler_right - knob_ws.iter().sum::<f32>()) / 3.0;
+
     // where the notes come from
-    let source = Rect::from_min_size(Pos2::new(t.right() + 40.0, mid - 14.0), Vec2::new(110.0, 28.0));
+    let source = Rect::from_min_size(Pos2::new(ruler_left - gap - 110.0, mid - 14.0), Vec2::new(110.0, 28.0));
     let from_midi = params.harmony_source.value() == crate::HarmonySourceParam::Midi;
     let hint = "Scale: voices on steps of the scale around the sung note. MIDI: a voice on every note held.";
     if let Some(i) = segments_in(ui, source, &["Scale", "MIDI"], from_midi as usize, "harmony-source", hint, dim) {
@@ -889,7 +903,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 
     if from_midi {
         // Latch: keep the last chord after the keys are let go
-        let latch = Rect::from_min_size(Pos2::new(source.right() + 22.0, mid - 14.0), Vec2::new(72.0, 28.0));
+        let latch = Rect::from_min_size(Pos2::new(source.right() + gap, mid - 14.0), Vec2::new(72.0, 28.0));
         let lit = params.harmony_latch.value();
         let response = ui
             .interact(latch, ui.id().with("latch"), Sense::click())
@@ -922,14 +936,14 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             "A 6th above",
             "An octave above",
         ];
-        let (w, gap, h) = (29.0, 3.0, 28.0);
-        let mut x = source.right() + 22.0;
+        let (w, gap, h) = (cell_w, cell_gap, 28.0);
+        let mut x = ruler_left;
         for (i, (step, name)) in params.harmony_steps().into_iter().zip(NAMES).enumerate() {
             if i == 4 {
                 // the sung note, between the two halves
-                let stem = Rect::from_min_size(Pos2::new(x + 6.0 - gap, mid - h / 2.0), Vec2::new(6.0, h));
+                let stem = Rect::from_center_size(Pos2::new(edge, mid), Vec2::new(stem_w, h));
                 ui.painter().rect_filled(stem, 3.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
-                x += 6.0 + 6.0 + 9.0 - gap;
+                x = stem.right() + stem_gap;
             }
             let cell = Rect::from_min_size(Pos2::new(x, mid - h / 2.0), Vec2::new(w, h));
             let lit = step.value();
@@ -955,19 +969,11 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         }
     }
 
-    // Humanize, Blend, Width: small knobs on the strip's grid, each centred
-    // under a knob above it: Makeup's (Dynamics' last), Mix's, Ceiling's.
-    // Humanize, the widest, has the widest column.
-    let widths = column_widths(ui);
-    let left = |i: usize| o.x + widths[..i].iter().sum::<f32>();
-    let centres = [
-        spread_x(left(2), left(3), 3, 2),
-        left(3) + widths[3] / 2.0,
-        left(4) + widths[4] / 2.0,
-    ];
-    for ((centre, param), label) in centres.into_iter().zip([&params.voice_humanize, &params.blend, &params.width]).zip(["Humanize", "Blend", "Width"]) {
-        let w = small_knob_width(ui, label);
-        small_knob(ui, Pos2::new(centre - w / 2.0, mid), param, label, setter, dim);
+    // Humanize, Blend, Width, spaced by the same gap
+    let mut x = ruler_right + gap;
+    for ((label, param), w) in KNOBS.into_iter().zip([&params.voice_humanize, &params.blend, &params.width]).zip(knob_ws) {
+        small_knob(ui, Pos2::new(x, mid), param, label, setter, dim);
+        x += w + gap;
     }
 }
 

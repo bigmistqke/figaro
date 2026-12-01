@@ -420,16 +420,17 @@ fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, 
             .interact(r, ui.id().with((id, i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(hint);
+        // the outer ends follow the box's rounded corners
+        let corners = egui::CornerRadius {
+            nw: if i == 0 { 4 } else { 0 },
+            sw: if i == 0 { 4 } else { 0 },
+            ne: if i + 1 == options.len() { 4 } else { 0 },
+            se: if i + 1 == options.len() { 4 } else { 0 },
+        };
         if on {
-            let corners = egui::CornerRadius {
-                nw: if i == 0 { 4 } else { 0 },
-                sw: if i == 0 { 4 } else { 0 },
-                ne: if i + 1 == options.len() { 4 } else { 0 },
-                se: if i + 1 == options.len() { 4 } else { 0 },
-            };
             ui.painter().rect_filled(r, corners, fade(theme::ACCENT));
         } else if response.hovered() {
-            ui.painter().rect_filled(r, 0.0, Color32::from_white_alpha(6));
+            ui.painter().rect_filled(r, corners, Color32::from_white_alpha(6));
         }
         if i > 0 {
             ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));

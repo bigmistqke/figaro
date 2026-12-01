@@ -702,6 +702,24 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
     picked
 }
 
+/// Diagonal stripes over a key whose bottom corners are rounded by `r`: a
+/// harmony voice's key. The two corner squares are left out, so the
+/// stripes stay inside the rounding.
+fn stripes(p: &egui::Painter, rect: Rect, r: f32, color: Color32) {
+    let stroke = Stroke::new(4.0_f32, color);
+    let upper = Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.bottom() - r));
+    let lower = Rect::from_min_max(Pos2::new(rect.left() + r, rect.bottom() - r), Pos2::new(rect.right() - r, rect.bottom()));
+    for clip in [upper, lower] {
+        let p = p.with_clip_rect(clip.intersect(p.clip_rect()));
+        let mut d = -rect.height();
+        while d < rect.width() + rect.height() {
+            let from = Pos2::new(rect.left() + d, rect.bottom());
+            p.line_segment([from, from + Vec2::new(rect.height(), -rect.height())], stroke);
+            d += 10.0;
+        }
+    }
+}
+
 /// A key's outline down its sides and round its rounded bottom corners
 /// (radius `r`), open at the top where the key meets the keyboard's edge.
 fn open_outline(p: &egui::Painter, rect: Rect, r: f32, width: f32, color: Color32) {
@@ -726,7 +744,7 @@ fn open_outline(p: &egui::Painter, rect: Rect, r: f32, width: f32, color: Color3
 /// One octave, C to B, that is the scale: keys in it are tinted and
 /// outlined, the dot marks the root (the key), the brightest key is the
 /// note the voice is tuned to now, and the harmony voices' keys (`voices`,
-/// pitch classes) a step less bright.
+/// pitch classes) striped in that blue.
 /// Click a key to add or remove it (the scale becomes Custom); shift-click
 /// to make it the root. While MIDI notes are the scale (`midi`, pitch
 /// classes, non-zero), it shows those and clicks do nothing.
@@ -781,11 +799,9 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let voice = !sung && voices & (1 << n) != 0;
         let (base, k) = if black { (theme::BLACK_KEY, 0.30) } else { (theme::WHITE_KEY, 0.22) };
         // the key being sung: a brighter blue than the rest of the scale;
-        // a harmony voice's, a step less bright
+        // a harmony voice's: striped in that blue (below)
         let fill = if sung {
             mix(theme::ACCENT, base, 0.62)
-        } else if voice {
-            mix(theme::ACCENT, base, 0.45)
         } else if on {
             mix(theme::ACCENT, base, k)
         } else {
@@ -794,6 +810,9 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let p = ui.painter();
         let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
         p.rect_filled(rect, corners, fill);
+        if voice {
+            stripes(p, rect, 5.0, mix(theme::ACCENT, base, 0.62));
+        }
         if black {
             p.rect_stroke(rect, corners, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
         }
@@ -807,7 +826,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if sung || voice {
+        let label = if sung {
             mix(theme::ACCENT, Color32::WHITE, 0.25)
         } else if on {
             theme::ACCENT
@@ -816,6 +835,11 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         } else {
             Color32::from_rgb(0x5a, 0x5f, 0x68)
         };
+        if voice {
+            // a disc of the key's own colour under the name, so the stripes
+            // don't run through it
+            p.circle_filled(Pos2::new(rect.center().x, rect.bottom() - 17.0), 11.0, fill);
+        }
         p.text(Pos2::new(rect.center().x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, NOTE_NAMES[n], label_font(12.0), label);
     };
     for (w, n) in WHITES.iter().enumerate() {

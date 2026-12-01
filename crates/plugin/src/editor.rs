@@ -149,6 +149,14 @@ fn title(ui: &egui::Ui, text: &str, pos: Pos2) -> Rect {
     spaced(ui, &text.to_uppercase(), label_font(11.0), theme::ACCENT, 1.6, pos, Align2::LEFT_TOP)
 }
 
+/// How wide `title` draws `text`.
+fn title_width(ui: &egui::Ui, text: &str) -> f32 {
+    let mut job = LayoutJob::default();
+    let format = TextFormat { font_id: label_font(11.0), extra_letter_spacing: 1.6, ..Default::default() };
+    job.append(&text.to_uppercase(), 0.0, format);
+    ui.fonts(|f| f.layout_job(job)).size().x
+}
+
 // ---- state -------------------------------------------------------------------------------------
 
 /// What the window keeps while it is open.
@@ -189,13 +197,8 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU
                 ui.set_clip_rect(layout);
                 ui.painter().rect_filled(layout, 0.0, theme::BG);
                 header(ui, origin, &params, setter, state);
-                scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter);
                 let midi = midi.load(Ordering::Relaxed);
-                if midi != 0 {
-                    // MIDI notes are the scale now: say so at the row's end
-                    let at = Pos2::new(origin.x + WIDTH - 16.0, origin.y + 60.0 - 4.0 + 15.0);
-                    spaced(ui, "MIDI", label_font(11.0), theme::ACCENT, 1.6, at, Align2::RIGHT_CENTER);
-                }
+                scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter, midi);
                 keyboard(
                     ui,
                     Rect::from_min_size(origin + Vec2::new(16.0, 98.0), Vec2::new(WIDTH - 32.0, 100.0)),
@@ -510,7 +513,9 @@ fn set_custom(params: &FigaroParams, setter: &ParamSetter, notes: u16) {
     }
 }
 
-fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
+/// Scale, key and scale menus on the left; Mode on the right, its menu's
+/// edge on the keyboard's. `midi`: non-zero while MIDI notes are the scale.
+fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter, midi: u16) {
     // the title centred on the boxes' middle line
     let middle = o.y - 4.0 + 15.0;
     let t = spaced(ui, "SCALE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x, middle), Align2::LEFT_CENTER);
@@ -528,6 +533,19 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
         } else {
             set_normalized(setter, &params.scale, i as f32 / 7.0);
         }
+    }
+    if midi != 0 {
+        // MIDI notes are the scale now: say so beside the menus
+        spaced(ui, "MIDI", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(scale_box.right() + 14.0, middle), Align2::LEFT_CENTER);
+    }
+
+    // Mode, at the right
+    let mode_box = Rect::from_min_max(Pos2::new(o.x + WIDTH - 32.0 - 124.0, o.y - 4.0), Pos2::new(o.x + WIDTH - 32.0, o.y + 26.0));
+    spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
+    let mode = params.mode.value() as usize;
+    const MODES: [&str; 2] = ["Grain", "Vocoder"];
+    if let Some(i) = select(ui, mode_box, MODES[mode], &MODES, Some(mode), "mode-menu") {
+        set_normalized(setter, &params.mode, i as f32);
     }
 }
 
@@ -646,20 +664,32 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
 
 // ---- the strip of knobs ------------------------------------------------------------------------
 
-/// Column widths, as in the design: Tuning, Tone, Dynamics, Output, Limiter.
+/// Column widths, as in the design: Tuning, Tone, Dynamics, Output,
+/// Limiter. The last two share their 202 with the Limiter sized to fit its
+/// title and on/off dot (see `strip`).
 const COLUMNS: [f32; 5] = [239.0, 170.0, 241.0, 95.0, 107.0];
+/// The Limiter's on/off dot: its radius, and the space on either side of it
+/// (to the title, and to the window's edge, so it lines up with the
+/// keyboard's right edge).
+const DOT_R: f32 = 5.0;
+const DOT_SPACE: f32 = 16.0;
 const KNOB_W: f32 = 76.0;
 const KNOB_H: f32 = 96.0;
 const ROW_GAP: f32 = 10.0;
 
 fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
     let height = HEIGHT - (o.y - ui.max_rect().top());
+    let pad = 14.0;
+    let mut widths = COLUMNS;
+    let limiter_w = pad + title_width(ui, "Limiter") + DOT_SPACE + 2.0 * DOT_R + DOT_SPACE;
+    widths[3] += widths[4] - limiter_w;
+    widths[4] = limiter_w;
     let mut x = o.x;
     let mut columns = Vec::new();
     {
         let p = ui.painter();
         p.line_segment([o, o + Vec2::new(WIDTH, 0.0)], Stroke::new(1.0_f32, theme::LINE));
-        for (i, w) in COLUMNS.iter().enumerate() {
+        for (i, w) in widths.iter().enumerate() {
             let rect = Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(*w, height));
             if i + 1 < COLUMNS.len() {
                 p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
@@ -668,17 +698,15 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
             x += w;
         }
     }
-    let pad = 14.0;
     let top = o.y + pad + 30.0; // under the titles
     let row2 = top + KNOB_H + ROW_GAP;
     // centres of n knobs spread over a column, or packed and centred
     let spread = |col: Rect, n: usize, i: usize| col.left() + pad + (col.width() - 2.0 * pad) * (i as f32 + 0.5) / n as f32;
     let packed = |col: Rect, n: usize, i: usize| col.center().x + (i as f32 - (n as f32 - 1.0) / 2.0) * KNOB_W;
 
-    // Tuning: Grain | Vocoder beside the title, two rows of three
+    // Tuning: two rows of three
     let c = columns[0];
     title(ui, "Tuning", Pos2::new(c.left() + pad, o.y + pad));
-    mode_switch(ui, Rect::from_min_size(Pos2::new(c.right() - pad - 108.0, o.y + pad - 5.0), Vec2::new(108.0, 24.0)), params, setter);
     knob(ui, Pos2::new(spread(c, 3, 0), top), &params.amount, "Amount", setter, false);
     knob(ui, Pos2::new(spread(c, 3, 1), top), &params.retune_ms, "Retune", setter, false);
     knob(ui, Pos2::new(spread(c, 3, 2), top), &params.naturalness, "Natural", setter, false);
@@ -712,14 +740,14 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     let c = columns[4];
     let t = title(ui, "Limiter", Pos2::new(c.left() + pad, o.y + pad));
     let on = params.limiter.value();
-    let dot = Pos2::new(t.right() + 15.0, t.center().y);
+    let dot = Pos2::new(c.right() - DOT_SPACE - DOT_R, t.center().y);
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" });
     if on {
         ui.painter().circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
-        ui.painter().circle_filled(dot, 5.0, theme::ACCENT);
+        ui.painter().circle_filled(dot, DOT_R, theme::ACCENT);
     } else {
         ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
     }
@@ -729,34 +757,6 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
         setter.end_set_parameter(&params.limiter);
     }
     knob(ui, Pos2::new(c.center().x, top), &params.ceiling, "Ceiling", setter, !on);
-}
-
-/// Grain | Vocoder.
-fn mode_switch(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter) {
-    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
-    let vocoder = params.mode.unmodulated_normalized_value() > 0.5;
-    let half = |second: bool| {
-        let w = rect.width() * if second { 0.56 } else { 0.44 };
-        let x = if second { rect.right() - w } else { rect.left() };
-        Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()))
-    };
-    for (second, name) in [(false, "Grain"), (true, "Vocoder")] {
-        let r = half(second);
-        let on = second == vocoder;
-        let corners = if second {
-            egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }
-        } else {
-            egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }
-        };
-        if on {
-            ui.painter().rect_filled(r, corners, theme::ACCENT);
-        }
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, name, value_font(12.5), if on { theme::BG } else { theme::DIM });
-        if ui.interact(r, ui.id().with(name), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
-            set_normalized(setter, &params.mode, if second { 1.0 } else { 0.0 });
-        }
-    }
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
 }
 
 /// A knob, centred on `top_centre.x` with its top at `top_centre.y`:

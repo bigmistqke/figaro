@@ -763,7 +763,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
         let label = if sung {
-            theme::BG
+            Color32::WHITE
         } else if on {
             theme::ACCENT
         } else if black {

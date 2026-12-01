@@ -74,7 +74,9 @@ cargo xtask bundle figaro --release            # this machine's architecture
 cargo xtask bundle-universal figaro --release  # macOS: Apple Silicon and Intel in one
 ```
 
-The plugins land in `target/bundled/`. `cargo test --release` runs the
+The plugins land in `target/bundled/`. To try a change without a DAW,
+`cargo run --release -p figaro --features standalone` opens Figaro as a
+program of its own, on your default audio input and output. `cargo test --release` runs the
 tests; `crates/cli` has a command-line renderer (`figaro in.wav out.wav`,
 `--help` for its options) and, in its `examples/`, the analysis tools used
 to tune the sound.

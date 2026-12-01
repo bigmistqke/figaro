@@ -15,3 +15,13 @@ nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[features]
+# The plugin as a program of its own, with the same window, for trying
+# changes without a DAW: cargo run --release -p figaro --features standalone
+standalone = ["nih_plug/standalone"]
+
+[[bin]]
+name = "figaro-standalone"
+path = "src/main.rs"
+required-features = ["standalone"]

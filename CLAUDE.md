@@ -36,6 +36,13 @@ cp -R target/bundled/Figaro.vst3 ~/Library/Audio/Plug-Ins/VST3/
 cp -R target/bundled/Figaro.clap ~/Library/Audio/Plug-Ins/CLAP/
 ```
 
+To see the window (or hear the plugin on the mic) without a DAW, run the
+standalone: `cargo run --release -p figaro --features standalone --
+--backend dummy` (drop `--backend dummy` for audio). Capture its window
+with `screencapture -x -o -l <window id>` (the id from
+`CGWindowListCopyWindowInfo`, owner `figaro-standalone`) and look at it
+before handing a layout change to the user.
+
 The plugin was first called Snaptune. Its CLAP and VST3 IDs still say so
 (hosts find a plugin in a saved set by its ID); never change them. An
 installed `Snaptune.vst3`/`.clap` has the same IDs as `Figaro.*`: remove

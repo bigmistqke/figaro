@@ -293,20 +293,21 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     let mut delete = None;
     popup(ui.ctx(), list_id, preset, preset.width(), true, |ui| {
         for (i, p) in state.presets.iter().enumerate() {
-            let groups: Vec<&str> = p.groups().into_iter().map(Group::label).collect();
-            let text = egui::RichText::new(format!("{}   ·   {}", p.name, groups.join(" ")));
+            let text = egui::RichText::new(&p.name).font(value_font(14.0));
             if ui.selectable_label(current == Some(i), text).clicked() {
                 pick = Some(i);
             }
         }
         ui.separator();
         if let Some(i) = current.filter(|&i| !state.presets[i].builtin) {
-            if ui.button(format!("Delete \"{}\"", state.presets[i].name)).clicked() {
+            let text = egui::RichText::new(format!("Delete \"{}\"", state.presets[i].name)).font(value_font(13.5));
+            if ui.button(text).clicked() {
                 delete = Some(i);
             }
         }
         if let Some(dir) = &state.dir {
-            if ui.button("Open the presets folder").on_hover_text(dir.display().to_string()).clicked() {
+            let text = egui::RichText::new("Open the presets folder").font(value_font(13.5));
+            if ui.button(text).on_hover_text(dir.display().to_string()).clicked() {
                 let _ = std::fs::create_dir_all(dir);
                 // the system's file manager
                 let opener = if cfg!(target_os = "windows") {

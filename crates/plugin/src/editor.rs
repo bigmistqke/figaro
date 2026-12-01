@@ -54,15 +54,20 @@ fn popup(
     scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
     // under the anchor: from its left edge on the window's left half, from
     // its right edge on the right half, so it opens towards the middle
-    let (pivot, at) = if anchor.center().x > WIDTH / 2.0 {
-        (Align2::RIGHT_TOP, anchor.right_bottom())
-    } else {
-        (Align2::LEFT_TOP, anchor.left_bottom())
+    let right = anchor.center().x > WIDTH / 2.0;
+    // in the lower half (the Harmony bar's menu), above the anchor, so the
+    // window's bottom edge doesn't cut it off
+    let up = anchor.center().y > HEIGHT / 2.0;
+    let (pivot, at) = match (right, up) {
+        (false, false) => (Align2::LEFT_TOP, anchor.left_bottom() + Vec2::new(0.0, 4.0)),
+        (true, false) => (Align2::RIGHT_TOP, anchor.right_bottom() + Vec2::new(0.0, 4.0)),
+        (false, true) => (Align2::LEFT_BOTTOM, anchor.left_top() - Vec2::new(0.0, 4.0)),
+        (true, true) => (Align2::RIGHT_BOTTOM, anchor.right_top() - Vec2::new(0.0, 4.0)),
     };
     let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .pivot(pivot)
-        .fixed_pos(at + Vec2::new(0.0, 4.0))
+        .fixed_pos(at)
         .constrain(false)
         .show(ctx, |ui| {
             design_clip(ui);
@@ -425,50 +430,6 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
 /// Width of the controls in the ··· menu, which line up in one column.
 const MENU_CONTROL_W: f32 = 168.0;
 
-/// A segmented switch over `rect`, faded when `dim`.
-fn segments_in(ui: &mut egui::Ui, rect: Rect, options: &[&str], current: usize, id: &str, hint: &str, dim: bool) -> Option<usize> {
-    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
-    let font = value_font(12.5);
-    let widths = vec![rect.width() / options.len() as f32; options.len()];
-    ui.painter().rect_filled(rect, 4.0, fade(theme::FIELD));
-    let mut picked = None;
-    let mut hovered = None;
-    let mut x = rect.left();
-    for (i, (o, w)) in options.iter().zip(&widths).enumerate() {
-        let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(*w, rect.height()));
-        let on = i == current;
-        let response = ui
-            .interact(r, ui.id().with((id, i)), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(tip(hint));
-        // the outer ends follow the box's rounded corners
-        let corners = egui::CornerRadius {
-            nw: if i == 0 { 4 } else { 0 },
-            sw: if i == 0 { 4 } else { 0 },
-            ne: if i + 1 == options.len() { 4 } else { 0 },
-            se: if i + 1 == options.len() { 4 } else { 0 },
-        };
-        if on {
-            ui.painter().rect_filled(r, corners, fade(theme::ACCENT));
-        } else if response.hovered() {
-            hovered = Some((r, corners));
-        }
-        if i > 0 {
-            ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));
-        }
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *o, font.clone(), fade(if on { theme::BG } else { theme::DIM }));
-        if response.clicked() && !on {
-            picked = Some(i);
-        }
-        x += w;
-    }
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
-    if let Some((r, corners)) = hovered {
-        hover_outline(ui, r, corners);
-    }
-    picked
-}
-
 /// ◀ value ▶ in a box; returns -1 or 1 when an arrow is clicked, else 0.
 fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
@@ -708,12 +669,18 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
 
 /// A boxed menu: the current choice and ▾; returns the index picked.
 fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current: Option<usize>, id: &str) -> Option<usize> {
+    select_faded(ui, rect, shown, options, current, id, false)
+}
+
+/// [`select`], faded when `dim` (the Harmony bar while it's off).
+fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current: Option<usize>, id: &str, dim: bool) -> Option<usize> {
+    let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
-    p.rect_filled(rect, 4.0, theme::FIELD);
-    p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
-    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), theme::TEXT);
-    triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, theme::DIM);
+    p.rect_filled(rect, 4.0, fade(theme::FIELD));
+    p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
+    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), fade(theme::TEXT));
+    triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, fade(theme::DIM));
     if response.hovered() {
         hover_outline(ui, rect, 4);
     }
@@ -868,9 +835,27 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let dim = !on;
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
 
-    // title and dot, as the Limiter's
+    // The layout, on the strip's grid: the ruler's stem (the sung note) on
+    // the edge between Tone and Dynamics, its halves either side; one gap
+    // between every two things in the bar (title, dot, menu, ruler, knobs),
+    // the last knob ending at the window's margin.
+    let widths = column_widths(ui);
+    let edge = o.x + widths[0] + widths[1];
+    let (cell_w, cell_gap, stem_w, stem_gap) = (29.0, 3.0, 6.0, 7.0);
+    let half = 4.0 * cell_w + 3.0 * cell_gap;
+    let ruler_left = edge - stem_w / 2.0 - stem_gap - half;
+    let ruler_right = edge + stem_w / 2.0 + stem_gap + half;
+    const KNOBS: [&str; 3] = ["Humanize", "Blend", "Width"];
+    let knob_params = [&params.voice_humanize, &params.blend, &params.width];
+    let knob_ws: [f32; 3] = std::array::from_fn(|i| {
+        let p = knob_params[i];
+        small_knob_width(ui, KNOBS[i], &p.normalized_value_to_string(p.unmodulated_normalized_value(), true))
+    });
+    let gap = (o.x + WIDTH - 16.0 - ruler_right - knob_ws.iter().sum::<f32>()) / 3.0;
+
+    // title and dot, as the Limiter's, the dot one gap after the title
     let t = spaced(ui, "HARMONY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x + 16.0, mid), Align2::LEFT_CENTER);
-    let dot = Pos2::new(t.right() + 15.0, mid);
+    let dot = Pos2::new(t.right() + gap + DOT_R, mid);
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
@@ -887,25 +872,13 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         setter.end_set_parameter(&params.harmony);
     }
 
-    // The layout, on the strip's grid: the ruler's stem (the sung note) on
-    // the edge between Tone and Dynamics, its halves either side; one gap
-    // from the switch to the ruler, from the ruler to the first knob and
-    // between the knobs, the last ending at the window's margin.
-    let widths = column_widths(ui);
-    let edge = o.x + widths[0] + widths[1];
-    let (cell_w, cell_gap, stem_w, stem_gap) = (29.0, 3.0, 6.0, 7.0);
-    let half = 4.0 * cell_w + 3.0 * cell_gap;
-    let ruler_left = edge - stem_w / 2.0 - stem_gap - half;
-    let ruler_right = edge + stem_w / 2.0 + stem_gap + half;
-    const KNOBS: [&str; 3] = ["Humanize", "Blend", "Width"];
-    let knob_ws = KNOBS.map(|label| small_knob_width(ui, label));
-    let gap = (o.x + WIDTH - 16.0 - ruler_right - knob_ws.iter().sum::<f32>()) / 3.0;
-
     // where the notes come from
-    let source = Rect::from_min_size(Pos2::new(ruler_left - gap - 110.0, mid - 14.0), Vec2::new(110.0, 28.0));
+    // the menu fills the space between the dot and the ruler, one gap from each
+    let source = Rect::from_min_max(Pos2::new(dot.x + DOT_R + gap, mid - 15.0), Pos2::new(ruler_left - gap, mid + 15.0));
     let from_midi = params.harmony_source.value() == crate::HarmonySourceParam::Midi;
-    let hint = "Scale: voices on steps of the scale around the sung note. MIDI: a voice on every note held.";
-    if let Some(i) = segments_in(ui, source, &["Scale", "MIDI"], from_midi as usize, "harmony-source", hint, dim) {
+    // a menu, like Key and Scale's
+    const SOURCES: [&str; 2] = ["Scale", "MIDI"];
+    if let Some(i) = select_faded(ui, source, SOURCES[from_midi as usize], &SOURCES, Some(from_midi as usize), "harmony-source", dim) {
         set_normalized(setter, &params.harmony_source, i as f32);
     }
 
@@ -979,19 +952,19 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 
     // Humanize, Blend, Width, spaced by the same gap
     let mut x = ruler_right + gap;
-    for ((label, param), w) in KNOBS.into_iter().zip([&params.voice_humanize, &params.blend, &params.width]).zip(knob_ws) {
+    for ((label, param), w) in KNOBS.into_iter().zip(knob_params).zip(knob_ws) {
         small_knob(ui, Pos2::new(x, mid), param, label, setter, dim);
         x += w + gap;
     }
 }
 
 /// How wide [`small_knob`] draws: the arc, the gap, and the wider of its
-/// value and label.
-fn small_knob_width(ui: &egui::Ui, label: &str) -> f32 {
+/// value (as shown now) and label.
+fn small_knob_width(ui: &egui::Ui, label: &str, value: &str) -> f32 {
     let mut job = LayoutJob::default();
     job.append(&label.to_uppercase(), 0.0, TextFormat { font_id: label_font(10.5), extra_letter_spacing: 1.2, ..Default::default() });
     let label_w = ui.fonts(|f| f.layout_job(job)).size().x;
-    let value_w = ui.fonts(|f| f.layout_no_wrap("100%".into(), value_font(13.0), theme::TEXT)).size().x;
+    let value_w = ui.fonts(|f| f.layout_no_wrap(value.into(), value_font(13.0), theme::TEXT)).size().x;
     26.0 + 9.0 + label_w.max(value_w)
 }
 

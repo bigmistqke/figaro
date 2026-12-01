@@ -458,3 +458,58 @@ fn every_vocoder_detail_snaps_and_keeps_the_level() {
         assert!(level.abs() < 1.0, "{detail:?}: level changed by {level:.2} dB");
     }
 }
+
+/// Pitch (MIDI) of the left and right outputs, with harmony on.
+fn harmony_tracks(input: &[f32], settings: Settings) -> (Vec<f32>, Vec<f32>) {
+    let mut engine = Engine::new(SR);
+    engine.set_settings(settings);
+    let (l, r): (Vec<f32>, Vec<f32>) = input.iter().map(|&x| engine.process_stereo(x)).unzip();
+    let skip = engine.latency() + (SR * 0.3) as usize;
+    let tracked = |s: &[f32]| track(&s[skip..]).into_iter().flatten().collect::<Vec<_>>();
+    (tracked(&l), tracked(&r))
+}
+
+fn median(mut p: Vec<f32>) -> f32 {
+    assert!(!p.is_empty(), "no pitch detected");
+    p.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    p[p.len() / 2]
+}
+
+#[test]
+fn a_harmony_voice_sings_on_its_step_of_the_scale() {
+    // A3 (57) sung, C major: the lead stays on A3; a voice a 3rd above,
+    // alone (blend 1) and in the centre, sings C4 (60). Both modes.
+    let input = synth((SR * 1.5) as usize, |_| 220.0);
+    for mode in [figaro_dsp::Mode::Grain, figaro_dsp::Mode::Vocoder] {
+        let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 4, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
+        let (l, r) = harmony_tracks(&input, Settings { mode, harmony, ..dry_settings() });
+        for side in [l, r] {
+            let m = median(side);
+            assert!((m - 60.0).abs() < 0.1, "{mode:?}: the voice sings {m}, not C4 (60)");
+        }
+    }
+}
+
+#[test]
+fn harmony_voices_from_midi_sing_the_held_notes() {
+    // A3 sung; MIDI holds E4 (64), the only voice, alone.
+    let input = synth((SR * 1.5) as usize, |_| 220.0);
+    let harmony = figaro_dsp::Harmony { on: true, midi: 1 << 64, blend: 1.0, width: 0.0, humanize: 0.0, steps: 0 };
+    let (l, _) = harmony_tracks(&input, Settings { mode: figaro_dsp::Mode::Vocoder, harmony, ..dry_settings() });
+    let m = median(l);
+    assert!((m - 64.0).abs() < 0.1, "the voice sings {m}, not E4 (64)");
+}
+
+#[test]
+fn with_harmony_off_stereo_is_the_mono_output_twice() {
+    let input = vibrato_note();
+    let settings = Settings::default();
+    let mut mono = Engine::new(SR);
+    mono.set_settings(settings);
+    let mut stereo = Engine::new(SR);
+    stereo.set_settings(settings);
+    for &x in &input {
+        let y = mono.process_sample(x);
+        assert_eq!(stereo.process_stereo(x), (y, y));
+    }
+}

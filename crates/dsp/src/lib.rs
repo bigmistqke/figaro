@@ -2,12 +2,14 @@
 //! mono samples and settings, get processed samples back.
 
 pub mod dynamics;
+pub mod harmony;
 pub mod pitch;
 pub mod resynth;
 pub mod scale;
 pub mod shifter;
 pub mod tone;
 
+pub use harmony::Harmony;
 pub use scale::{Scale, TuneParams};
 
 /// How the voice is moved to the target pitch.
@@ -48,6 +50,7 @@ impl Detail {
 }
 
 use dynamics::{Compressor, Expander, Limiter};
+use harmony::{voice_notes, Voices, MAX_VOICES};
 pub use dynamics::CompressorSettings;
 use pitch::PitchDetector;
 use scale::{freq_to_midi, midi_to_freq, NoteTracker};
@@ -98,6 +101,9 @@ pub struct Settings {
     /// The limiter's ceiling in dBFS. The reference lets peaks reach about +1 dBFS;
     /// 0 keeps an export from clipping.
     pub limiter_db: f32,
+    /// Extra voices on other notes; while on, the output is stereo
+    /// ([`Engine::process_stereo`]).
+    pub harmony: Harmony,
 }
 
 impl Settings {
@@ -144,6 +150,7 @@ impl Default for Settings {
             output_gain_db: 1.0,
             limiter: true,
             limiter_db: 0.0,
+            harmony: Harmony::default(),
         }
     }
 }
@@ -153,6 +160,8 @@ impl Default for Settings {
 pub struct Status {
     pub detected_freq: Option<f32>,
     pub target_note: Option<i32>,
+    /// The harmony voices' notes, while they sing.
+    pub voice_notes: [Option<i32>; MAX_VOICES],
 }
 
 pub struct Engine {
@@ -192,6 +201,15 @@ pub struct Engine {
     asleep: bool,
     /// The consonant gain in dB last used, and its factor.
     unvoiced_gain: (f32, f32),
+
+    /// The harmony voices, and the right channel's copy of the chain after
+    /// the tuning (the fields above are the left's, and the only one while
+    /// harmony is off).
+    voices: Voices,
+    compressor_r: Compressor,
+    expander_r: Expander,
+    shelf_r: HighShelf,
+    limiter_r: Limiter,
 }
 
 /// Below this (−120 dBFS) a sample counts as silence for sleeping.
@@ -222,6 +240,13 @@ impl Engine {
         let max_period = detector.max_period();
         let max_latency = shifter.latency() - to_samples(lookahead_ms) + to_samples(MAX_LOOKAHEAD_MS);
         let resynth = Resynth::new(sample_rate, shifter.latency(), max_latency);
+        let (max_period_, lookahead_, max_lookahead_, latency_) =
+            (detector.max_period(), to_samples(lookahead_ms), to_samples(MAX_LOOKAHEAD_MS), shifter.latency());
+        let voices = Voices::new(
+            sample_rate,
+            || Shifter::new(sample_rate, max_period_, lookahead_, max_lookahead_),
+            || Resynth::new(sample_rate, latency_, max_latency),
+        );
         let mut engine = Self {
             resynth,
             samples: 0,
@@ -249,6 +274,11 @@ impl Engine {
             quiet_out: 0,
             asleep: false,
             unvoiced_gain: (0.0, 1.0),
+            voices,
+            compressor_r: Compressor::new(sample_rate),
+            expander_r: Expander::new(sample_rate),
+            shelf_r: HighShelf::new(sample_rate, 8000.0),
+            limiter_r: Limiter::new(sample_rate),
         };
         engine.update_voicing_len();
         engine
@@ -267,6 +297,10 @@ impl Engine {
             return false;
         }
         self.resynth.set_latency(self.shifter.latency());
+        for (shifter, resynth) in self.voices.shifters.iter_mut().zip(&mut self.voices.resynths) {
+            shifter.set_lookahead(samples);
+            resynth.set_latency(self.shifter.latency());
+        }
         self.reset();
         true
     }
@@ -283,11 +317,19 @@ impl Engine {
 
     pub fn set_settings(&mut self, settings: Settings) {
         let mode_changed = settings.mode != self.settings.mode;
+        let harmony_on = settings.harmony.on && !self.settings.harmony.on;
         self.settings = settings;
         self.resynth.set_hop_factor(settings.detail.hop_factor());
+        for resynth in &mut self.voices.resynths {
+            resynth.set_hop_factor(settings.detail.hop_factor());
+        }
         if mode_changed {
             // The inactive mode's buffers are stale: start both afresh.
             self.reset();
+        } else if harmony_on {
+            // The voices and the right channel haven't run while harmony was
+            // off: start them afresh (the voices fade in).
+            self.reset_harmony();
         }
         self.output_gain = 10f32.powf(settings.output_gain_db / 20.0);
     }
@@ -310,6 +352,15 @@ impl Engine {
         self.quiet_in = 0;
         self.quiet_out = 0;
         self.asleep = false;
+        self.reset_harmony();
+    }
+
+    fn reset_harmony(&mut self) {
+        self.voices.reset();
+        self.compressor_r.reset();
+        self.expander_r.reset();
+        self.shelf_r.reset();
+        self.limiter_r.reset();
     }
 
     fn analyse(&mut self) {
@@ -326,17 +377,68 @@ impl Engine {
         self.resynth.push_pitch(centre, estimate.zip(target).map(|(e, t)| (e.freq, midi_to_freq(t))));
         self.voicing[self.voicing_pos] = estimate.is_some();
         self.voicing_pos = (self.voicing_pos + 1) % self.voicing_len;
+
+        let h = self.settings.harmony;
+        if h.on {
+            // The voices: their notes from the lead's, their targets carrying
+            // the lead's own movement, steered by the same detection.
+            let lead_note = self.tracker.current_note();
+            let (notes, n) = match lead_note {
+                Some(note) => voice_notes(&h, note, self.settings.key, self.settings.scale),
+                None => ([0; MAX_VOICES], 0),
+            };
+            for i in 0..MAX_VOICES {
+                self.voices.notes[i] = (i < n).then(|| notes[i]);
+                let voice = target.zip(lead_note).and_then(|(t, note)| self.voices.target(i, t, note, h.humanize));
+                let pitch = estimate.zip(voice);
+                self.voices.shifters[i].set_pitch(pitch.map(|(e, t)| (e.period, self.sample_rate / midi_to_freq(t))));
+                self.voices.resynths[i].push_pitch(centre, pitch.map(|(e, t)| (e.freq, midi_to_freq(t))));
+            }
+            self.voices.advance_time(dt);
+        } else {
+            self.voices.notes = [None; MAX_VOICES];
+        }
+
         self.status = Status {
             detected_freq: estimate.map(|e| e.freq),
             target_note: self.tracker.current_note(),
+            voice_notes: self.voices.notes,
         };
     }
 
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
+        if self.asleep_for(x) {
+            return 0.0;
+        }
+        let y = self.process_awake(x);
+        self.settle(y.abs());
+        y
+    }
+
+    /// One input sample to a left and a right output. With harmony off
+    /// both are [`Engine::process_sample`]'s; with it on, the voices are
+    /// spread between them.
+    #[inline]
+    pub fn process_stereo(&mut self, x: f32) -> (f32, f32) {
+        if !self.settings.harmony.on {
+            let y = self.process_sample(x);
+            return (y, y);
+        }
+        if self.asleep_for(x) {
+            return (0.0, 0.0);
+        }
+        let (l, r) = self.process_awake_stereo(x);
+        self.settle(l.abs().max(r.abs()));
+        (l, r)
+    }
+
+    /// Counts silent input; true when asleep and staying so (output silence).
+    #[inline]
+    fn asleep_for(&mut self, x: f32) -> bool {
         if x.abs() < QUIET {
             if self.asleep {
-                return 0.0;
+                return true;
             }
             self.quiet_in += 1;
         } else {
@@ -346,13 +448,17 @@ impl Engine {
             }
             self.quiet_in = 0;
         }
-        let y = self.process_awake(x);
-        self.quiet_out = if y.abs() < QUIET { self.quiet_out + 1 } else { 0 };
+        false
+    }
+
+    /// Counts silent output, and falls asleep once both have been silent long enough.
+    #[inline]
+    fn settle(&mut self, out: f32) {
+        self.quiet_out = if out < QUIET { self.quiet_out + 1 } else { 0 };
         let settle = self.latency() + (self.sample_rate * SLEEP_AFTER_S) as usize;
         if self.quiet_in > settle && self.quiet_out > settle {
             self.asleep = true;
         }
-        y
     }
 
     /// Whether the engine is asleep: silent input for a while, no work done.
@@ -362,6 +468,33 @@ impl Engine {
 
     #[inline]
     fn process_awake(&mut self, x: f32) -> f32 {
+        let y = self.lead(x);
+        self.update_voiced();
+        self.chain(y, false)
+    }
+
+    #[inline]
+    fn process_awake_stereo(&mut self, x: f32) -> (f32, f32) {
+        let lead = self.lead(x);
+        let mut outs = [0.0; MAX_VOICES];
+        for (i, out) in outs.iter_mut().enumerate() {
+            *out = match self.settings.mode {
+                Mode::Grain => self.voices.shifters[i].process(x),
+                Mode::Vocoder => self.voices.resynths[i].process(x),
+            };
+        }
+        self.update_voiced();
+        let h = self.settings.harmony;
+        // voices only where the lead is sung: copies of consonants would
+        // only blur them
+        let (l, r) = self.voices.mix(outs, &h, self.voiced_amount);
+        let lead = lead * Voices::lead_level(&h);
+        (self.chain(lead + l, false), self.chain(lead + r, true))
+    }
+
+    /// Analysis, and the lead voice tuned and mixed with the dry signal.
+    #[inline]
+    fn lead(&mut self, x: f32) -> f32 {
         self.detector.push(x);
         self.samples += 1;
         self.hop_counter += 1;
@@ -374,13 +507,22 @@ impl Engine {
             Mode::Grain => (self.shifter.process(x), self.shifter.delayed_dry()),
             Mode::Vocoder => (self.resynth.process(x), self.resynth.delayed_dry()),
         };
-        let s = self.settings;
-        let mut y = dry + (wet - dry) * s.mix;
+        dry + (wet - dry) * self.settings.mix
+    }
 
+    #[inline]
+    fn update_voiced(&mut self) {
         // The oldest entry in the voicing ring is the hop that lines up
         // with this output sample.
         let voiced = self.voicing[self.voicing_pos] as u8 as f32;
         self.voiced_amount = voiced + self.voiced_coef * (self.voiced_amount - voiced);
+    }
+
+    /// The chain after the tuning, on the left channel (the only one with
+    /// harmony off) or the right.
+    #[inline]
+    fn chain(&mut self, mut y: f32, right: bool) -> f32 {
+        let s = self.settings;
         let unvoiced_db = s.consonants_db * (1.0 - self.voiced_amount);
         if unvoiced_db != 0.0 {
             // The voicing settles on exactly 0 or 1 within a held note or a
@@ -391,17 +533,22 @@ impl Engine {
             y *= self.unvoiced_gain.1;
         }
 
-        y = self.expander.process(y, s.gate_db, 2.0);
+        let (expander, shelf, compressor, limiter) = if right {
+            (&mut self.expander_r, &mut self.shelf_r, &mut self.compressor_r, &mut self.limiter_r)
+        } else {
+            (&mut self.expander, &mut self.shelf, &mut self.compressor, &mut self.limiter)
+        };
+        y = expander.process(y, s.gate_db, 2.0);
         // Smooth only unpitched sound: on real vocals the reference leaves the
         // tone of sung notes alone but darkens consonants and breaths.
         let shelf_db = -12.0 * s.smooth * (1.0 - self.voiced_amount);
         // Quantise to 0.25 dB so coefficients are only recomputed on change.
-        self.shelf.set_gain((shelf_db * 4.0).round() / 4.0);
-        y = self.shelf.process(y);
-        y = self.compressor.process(y, &s.compressor);
+        shelf.set_gain((shelf_db * 4.0).round() / 4.0);
+        y = shelf.process(y);
+        y = compressor.process(y, &s.compressor);
         y *= self.output_gain;
         if s.limiter {
-            y = self.limiter.process(y, s.limiter_db);
+            y = limiter.process(y, s.limiter_db);
         }
         y
     }

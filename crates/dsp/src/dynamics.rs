@@ -30,9 +30,14 @@ pub struct CompressorSettings {
 }
 
 impl CompressorSettings {
-    /// The reference's mastering compressor, from its saved state: gentle and slow.
+    /// Fitted to the reference's renders of the user's takes: output level per input
+    /// level, per 20 ms window. The reference's saved state names a gentle, slow
+    /// compressor (-19 dB, 1.5:1, 141 ms attack, 345 ms release, +2 dB), but
+    /// those numbers in this compressor barely touch syllable-scale level
+    /// changes, which the reference evens out on loud takes. A faster, high-threshold
+    /// compressor with less makeup lands 0.1-0.6 dB closer on every take.
     pub const REFERENCE: Self =
-        Self { threshold_db: -19.0, ratio: 1.5, attack_ms: 141.0, release_ms: 345.0, makeup_db: 2.0 };
+        Self { threshold_db: -6.0, ratio: 5.0, attack_ms: 20.0, release_ms: 80.0, makeup_db: 1.0 };
     pub const OFF: Self = Self { ratio: 1.0, makeup_db: 0.0, ..Self::REFERENCE };
 }
 
@@ -111,6 +116,45 @@ impl Expander {
         }
         let reduction = ((threshold_db - self.envelope_db) * (ratio - 1.0)).min(60.0);
         x * db_to_lin(-reduction)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RMS of the last second of a sine at `rms_db` dBFS RMS, after two
+    /// seconds through a compressor with the given settings.
+    fn settled_rms_db(rms_db: f32, s: &CompressorSettings) -> f32 {
+        let sr = 48_000.0;
+        let amp = db_to_lin(rms_db) * 2f32.sqrt();
+        let mut c = Compressor::new(sr);
+        let n = 3 * sr as usize;
+        let mut sum = 0.0f64;
+        for i in 0..n {
+            let x = amp * (std::f32::consts::TAU * 220.0 * i as f32 / sr).sin();
+            let y = c.process(x, s);
+            if i >= 2 * sr as usize {
+                sum += (y as f64).powi(2);
+            }
+        }
+        10.0 * (sum / sr as f64).log10() as f32
+    }
+
+    #[test]
+    fn steady_tone_settles_on_the_static_curve_with_slow_times() {
+        // 10 dB over the threshold at 2:1 leaves 5 dB over it, whatever the
+        // attack and release: they set how fast it gets there, not where.
+        let s = CompressorSettings { threshold_db: -20.0, ratio: 2.0, attack_ms: 141.0, release_ms: 345.0, makeup_db: 0.0 };
+        let out = settled_rms_db(-10.0, &s);
+        assert!((out - -15.0).abs() < 0.5, "settled at {out:.2} dBFS RMS, want -15");
+    }
+
+    #[test]
+    fn tone_under_the_threshold_is_untouched() {
+        let s = CompressorSettings { threshold_db: -20.0, ratio: 4.0, makeup_db: 0.0, ..CompressorSettings::REFERENCE };
+        let out = settled_rms_db(-30.0, &s);
+        assert!((out - -30.0).abs() < 0.2, "settled at {out:.2} dBFS RMS, want -30");
     }
 }
 

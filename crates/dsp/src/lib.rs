@@ -96,7 +96,7 @@ impl Settings {
 
 impl Default for Settings {
     /// Reference-like defaults: 90% snap, slightly darkened consonants, soft
-    /// gate, and the reference's own gentle, slow mastering compressor.
+    /// gate, and a compressor fitted to the reference's renders.
     fn default() -> Self {
         Self {
             mode: Mode::Grain,

@@ -623,7 +623,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
 // ---- the strip of knobs ------------------------------------------------------------------------
 
 /// Column widths, as in the design: Tuning, Tone, Dynamics, Output, Limiter.
-const COLUMNS: [f32; 5] = [245.0, 170.0, 245.0, 95.0, 97.0];
+const COLUMNS: [f32; 5] = [239.0, 170.0, 241.0, 95.0, 107.0];
 const KNOB_W: f32 = 76.0;
 const KNOB_H: f32 = 96.0;
 const ROW_GAP: f32 = 10.0;
@@ -688,7 +688,7 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     let c = columns[4];
     let t = title(ui, "Limiter", Pos2::new(c.left() + pad, o.y + pad));
     let on = params.limiter.value();
-    let dot = Pos2::new(t.right() + 10.0, t.center().y);
+    let dot = Pos2::new(t.right() + 15.0, t.center().y);
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)

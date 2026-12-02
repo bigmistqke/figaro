@@ -1048,10 +1048,11 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 /// a thin line for the sung note, then a 2nd … octave above, the steps
 /// sharing the width equally. The steps with a voice are lit.
 fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, fade: impl Fn(Color32) -> Color32) {
-    const STEM: f32 = 3.0;
+    // the sung note's line: two screen pixels, in design units
+    let stem_w = 2.0 / pixels(ui);
     let steps = params.harmony_steps();
     let n = steps.len() / 2; // a side
-    let cell = (rect.width() - STEM) / steps.len() as f32;
+    let cell = (rect.width() - stem_w) / steps.len() as f32;
     let p = ui.painter();
     p.rect_filled(rect, 4.0, fade(theme::FIELD));
     let mut x = rect.left();
@@ -1059,9 +1060,9 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
     let mut hovered = None;
     for (i, step) in steps.into_iter().enumerate() {
         if i == n {
-            let stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(STEM, rect.height())));
-            ui.painter().rect_filled(stem, 0.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
-            x += STEM;
+            let stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(stem_w, rect.height())));
+            ui.painter().rect_filled(stem, 0.0, fade(theme::ACCENT));
+            x += stem_w;
         }
         // each cell's edges on screen pixels, so outlines and dividers are
         // as sharp on both sides

@@ -10,12 +10,16 @@ What changed in each version, in plain words. The newest is on top.
   to the steps (it was always up to four). It works for Scale and MIDI.
   Light more steps, or hold more notes, than it allows, and the ones you
   took up longest ago go quiet. Their steps stay lit, in a dimmer blue,
-  so you can see they're chosen but muted.
+  so you can see they're chosen but muted. Click the number to pick from
+  a list, or, with the pointer on the box, press a key from 1 to 8 (the
+  arrow keys step it up and down).
 
 ### Changed
 
 - The interval bar is a little narrower, to make room for the Voices
   box.
+- The line marking your sung note on the interval bar stays visible when
+  the steps on both sides of it are lit.
 
 ## 0.3.0
 

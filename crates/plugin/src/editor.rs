@@ -1061,15 +1061,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     // Human's arc as seen (its stroke reaches half its width past the arc)
     let arc_edge = human_left - SMALL_ARC_STROKE / 2.0;
     let voices_box = Rect::from_min_max(Pos2::new(to + G, top), Pos2::new(arc_edge - G, top + H));
-    let n = params.harmony_voices.value();
-    let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet.";
-    let by = stepper_at(ui, voices_box, &n.to_string(), value_font(13.5), "harmony-voices", hint, fade);
-    if by != 0.0 {
-        let p = &params.harmony_voices;
-        setter.begin_set_parameter(p);
-        setter.set_parameter(p, (n + by as i32).clamp(1, figaro_dsp::harmony::MAX_VOICES as i32));
-        setter.end_set_parameter(p);
-    }
+    voices(ui, voices_box, params, setter, fade);
 
     if from_midi {
         let latch = Rect::from_min_size(Pos2::new(from, top), Vec2::new(grid::K - 2.0 * GT, H));
@@ -1094,6 +1086,68 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         // the steps that sing; when the order can't be read this frame, as lit
         let sounding = params.sounding_steps().unwrap_or_else(|| params.lit_steps());
         interval_bar(ui, Rect::from_min_max(Pos2::new(from, top), Pos2::new(to, top + H)), params, setter, sounding, fade);
+    }
+}
+
+/// The Voices box: ◀ n ▶. The arrows step it; the number opens a list of
+/// every choice. With the pointer on the box or its list open, the keys 1
+/// to 8 choose directly and the arrow keys step.
+fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, fade: impl Fn(Color32) -> Color32) {
+    let param = &params.harmony_voices;
+    let max = figaro_dsp::harmony::MAX_VOICES as i32;
+    let n = param.value();
+    let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet. Keys 1-8 choose, arrows step.";
+    let by = stepper_at(ui, rect, &n.to_string(), value_font(13.5), "harmony-voices", hint, &fade);
+    let mut wanted = (by != 0.0).then(|| n + by as i32);
+
+    // the number, between the arrows: a list of every choice
+    let arrow_w = (rect.width() / 3.0).min(26.0);
+    let number = Rect::from_min_max(Pos2::new(rect.left() + arrow_w, rect.top()), Pos2::new(rect.right() - arrow_w, rect.bottom()));
+    let response = ui
+        .interact(number, ui.id().with("harmony-voices-number"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tip(hint));
+    if response.hovered() {
+        hover_outline(ui, number, 0);
+        ui.painter().text(number.center(), Align2::CENTER_CENTER, n.to_string(), value_font(13.5), Color32::WHITE);
+    }
+    let popup_id = ui.id().with("harmony-voices-popup");
+    if response.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    }
+    popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
+        for v in 1..=max {
+            if ui.selectable_label(v == n, egui::RichText::new(v.to_string()).font(value_font(13.5))).clicked() {
+                wanted = Some(v);
+            }
+        }
+    });
+
+    // keys, while the pointer is on the box or its list is open
+    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let on_box = ui.rect_contains_pointer(rect);
+    if (on_box || open) && !ui.ctx().wants_keyboard_input() {
+        ui.input(|i| {
+            for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8].into_iter().enumerate() {
+                if i.key_pressed(key) && (k as i32) < max {
+                    wanted = Some(k as i32 + 1);
+                }
+            }
+            if i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowRight) {
+                wanted = Some(n + 1);
+            }
+            if i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowLeft) {
+                wanted = Some(n - 1);
+            }
+        });
+        if open && wanted.is_some() {
+            ui.memory_mut(|m| m.close_popup());
+        }
+    }
+    if let Some(v) = wanted.map(|v| v.clamp(1, max)).filter(|&v| v != n) {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, v);
+        setter.end_set_parameter(param);
     }
 }
 

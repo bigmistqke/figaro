@@ -102,5 +102,12 @@ don't arrive, `workpad status` shows what wasn't received.
 
 - Commit atomically: one commit per change, right after it is done and
   tested. No attribution trailers.
+- `CHANGELOG.md` is what users read on each GitHub release: the release
+  workflow copies the version's section into it, and fails without one.
+  A change a user would notice gets a line under "Unreleased", in the
+  same commit, in plain words for someone who doesn't read code (what
+  they see or hear, not how it's built). To release: rename
+  "Unreleased" to the version, add a new empty "Unreleased" above it,
+  bump the version, tag.
 - The user's defaults: C major; settings they use live are in their
   screenshots/state (D major, Amount 90 %, Consonants −0.5 dB, Output −0.3 dB).

@@ -406,7 +406,8 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     }
 
     let mut pick = None;
-    let preset_focused = keys::focusable(ui, ui.id().with("preset-box"), preset);
+    let stop = keys::Stop::new(ui, ui.id().with("preset-box"), preset, ui.rect_contains_pointer(preset));
+    stop.outline(ui, preset, 4);
     let step = |by: isize| -> Option<usize> {
         let n = state.presets.len() as isize;
         (n > 0).then(|| match current {
@@ -435,8 +436,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         }
     }
     let list_id = ui.id().with("preset-list");
-    let hot = prev_response.hovered() || name_response.hovered() || next_response.hovered() || preset_focused;
-    let (by, open) = keys::closed_keys(ui, hot, preset_focused);
+    let (by, open) = (stop.steps(ui), stop.start(ui, keys::letters));
     if by != 0 {
         pick = step(by as isize);
     }
@@ -929,8 +929,9 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
         hover_outline(ui, rect, 4);
     }
     // Tab's outline over the box, as the pointer's
-    let focused = keys::focusable(ui, ui.id().with(id), rect);
-    let (by, open) = keys::closed_keys(ui, response.hovered() || focused, focused);
+    let stop = keys::Stop::new(ui, ui.id().with(id), rect, response.hovered());
+    stop.outline(ui, rect, 4);
+    let (by, open) = (stop.steps(ui), stop.start(ui, keys::letters));
     if response.clicked() || open.is_some() {
         keys::toggle_list(ui, popup_id, open.unwrap_or_default());
     }
@@ -1211,7 +1212,9 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
     let n = param.value();
     let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet. Keys 1-8 choose, arrows step.";
     let by = stepper_at(ui, rect, &n.to_string(), value_font(13.5), "harmony-voices", hint, &fade);
-    let focused = keys::focusable(ui, ui.id().with("harmony-voices-box"), rect);
+    let stop = keys::Stop::new(ui, ui.id().with("harmony-voices-box"), rect, ui.rect_contains_pointer(rect));
+    stop.outline(ui, rect, 4);
+    let focused = stop.focused;
     let mut wanted = (by != 0.0).then(|| n + by as i32);
 
     // the number, between the arrows: a list of every choice
@@ -1226,7 +1229,8 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
         ui.painter().text(number.center(), Align2::CENTER_CENTER, n.to_string(), value_font(13.5), Color32::WHITE);
     }
     let popup_id = ui.id().with("harmony-voices-popup");
-    let open_key = focused && !ui.memory(|m| m.any_popup_open()) && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+    // its digits and arrows are its own (below): only Enter or Space start
+    let open_key = stop.start(ui, |_| false).is_some();
     if response.clicked() || open_key {
         keys::toggle_list(ui, popup_id, String::new());
     }
@@ -1399,9 +1403,9 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     let value_now = param.normalized_value_to_string(param.unmodulated_normalized_value(), true);
     let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - H / 2.0), Vec2::new(small_knob_width(ui, label, &value_now), H));
     let id = ui.id().with(("small-knob", label));
-    let hot = turn(ui, rect, id, param, setter);
+    let (hot, start, focused) = knob_input(ui, rect, id, param, setter);
     let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + GT - 4.0, left_mid.y - 15.0), Vec2::new(48.0, 16.0));
-    let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min);
+    let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min, start);
 
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
@@ -1420,16 +1424,27 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     p.line_segment([c + Vec2::angled(a) * (r - 10.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
 
     let x = left_mid.x + 2.0 * r + GT;
+    let mut drawn = Rect::from_center_size(c, Vec2::splat(SMALL_ARC + SMALL_ARC_STROKE));
     if !typing {
         let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed with the bar: it shows the knob can be turned
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        p.text(Pos2::new(x, left_mid.y - 14.0), Align2::LEFT_TOP, value, value_font(13.0), color);
+        drawn = drawn.union(p.text(Pos2::new(x, left_mid.y - 14.0), Align2::LEFT_TOP, value, value_font(13.0), color));
+    } else {
+        drawn = drawn.union(value_rect);
     }
     let label_color = if hot { knob_label_color(true) } else { fade(knob_label_color(false)) };
     // the label as far under the value as a big knob's (16), the pair
     // centred on the bar
-    spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
+    drawn = drawn.union(spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP));
+    if focused {
+        focus_outline(ui, drawn);
+    }
+}
+
+/// Tab's outline around what a control draws (`drawn`), G clear of it.
+fn focus_outline(ui: &egui::Ui, drawn: Rect) {
+    hover_outline(ui, drawn.expand(G), 4);
 }
 
 // ---- the strip of knobs ------------------------------------------------------------------------
@@ -1541,17 +1556,42 @@ fn switch_title(
 fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
     let rect = Rect::from_min_size(Pos2::new(top_centre.x - grid::K / 2.0, top_centre.y), Vec2::new(grid::K, grid::R));
     let id = ui.id().with(("knob", label));
-    let hot = turn(ui, rect, id, param, setter);
+    let (hot, start, focused) = knob_input(ui, rect, id, param, setter);
     // as wide as the slot's content, so the field never reaches a neighbour's value
     let value = Rect::from_center_size(Pos2::new(top_centre.x, top_centre.y + grid::KNOB + 4.0), Vec2::new(grid::K - G - GT, 16.0));
-    let typing = type_value(ui, value, id, param, setter, egui::Align::Center);
-    paint_knob(ui, top_centre, param, label, dim, typing, hot);
+    let typing = type_value(ui, value, id, param, setter, egui::Align::Center, start);
+    let drawn = paint_knob(ui, top_centre, param, label, dim, typing, hot);
+    if focused {
+        focus_outline(ui, if typing { drawn.union(value) } else { drawn });
+    }
+}
+
+/// A knob's pointer and keys over `rect`: dragged (see [`turn`]), and,
+/// under the pointer or reached with Tab, turned by the arrow keys (shift
+/// for fine steps). Returns whether it's hot (lit: under the pointer,
+/// turned or reached with Tab), and the text to start typing its value
+/// with, if a key on a knob reached with Tab asks for that.
+/// And whether Tab is on it: the knob then outlines what it draws (see
+/// [`focus_outline`]).
+fn knob_input<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter) -> (bool, Option<String>, bool) {
+    let hot = turn(ui, rect, id, param, setter);
+    let stop = keys::Stop::new(ui, id, rect, hot);
+    let focused = stop.focused;
+    let (by, start) = (stop.steps(ui), stop.start(ui, keys::number));
+    if by != 0 {
+        let fine = ui.input(|i| i.modifiers.shift);
+        let v = param.unmodulated_normalized_value();
+        let to = if by > 0 { param.next_normalized_step(v, fine) } else { param.previous_normalized_step(v, fine) };
+        set_normalized(setter, param, to);
+    }
+    (hot || focused, start, focused)
 }
 
 /// Click a knob's value to type one: Enter sets it, Escape or a click
-/// elsewhere leaves it. Returns whether the value is being typed (the
-/// caller then doesn't draw it).
-fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter, align: egui::Align) -> bool {
+/// elsewhere leaves it. `start` begins the typing from the keys: `""` with
+/// the value selected, or else with that text. Returns whether the value
+/// is being typed (the caller then doesn't draw it).
+fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter, align: egui::Align, start: Option<String>) -> bool {
     let edit_id = id.with("typing");
     let typed: Option<String> = ui.memory(|m| m.data.get_temp(edit_id));
     let mut text = match typed {
@@ -1561,35 +1601,70 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
                 .interact(rect, id.with("value"), Sense::click())
                 .on_hover_cursor(CursorIcon::Text)
                 .on_hover_text(tip("Click to type a value"));
-            if !response.clicked() {
+            let start = if response.clicked() { Some(String::new()) } else { start };
+            let Some(start) = start else {
                 return false;
-            }
+            };
             ui.memory_mut(|m| m.request_focus(edit_id));
-            let text = param.normalized_value_to_string(param.unmodulated_normalized_value(), false);
-            // all of it selected, so typing replaces it
             let mut state = egui::text_edit::TextEditState::default();
-            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
-            state.cursor.set_char_range(Some(all));
+            let text = if start.is_empty() {
+                // the value, all of it selected, so typing replaces it
+                let text = param.normalized_value_to_string(param.unmodulated_normalized_value(), false);
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
+                state.cursor.set_char_range(Some(all));
+                text
+            } else {
+                // the key that started it, the caret after it
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(start.chars().count()))));
+                start
+            };
             state.store(ui.ctx(), edit_id);
             text
         }
     };
+    // The number in a field as wide as it, the unit after it, and the
+    // pair placed as the value is (centred under a big knob), so the
+    // unit stays where it was.
+    let font = value_font(13.0);
+    let width = |t: &str| ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), theme::TEXT).size().x);
+    let unit = param.unit();
+    const MARGIN: f32 = 4.0;
+    // room for the caret after the last character
+    let field_w = width(&text) + 2.0 * MARGIN + 2.0;
+    let total = field_w + width(unit);
+    let left = match align {
+        egui::Align::Center => rect.center().x - total / 2.0,
+        _ => rect.left(),
+    };
+    let field = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(field_w, rect.height()));
+    ui.painter().rect_filled(rect.union(field.union(Rect::from_min_size(field.right_top(), Vec2::new(width(unit), rect.height())))), 2.0, ui.visuals().extreme_bg_color);
+    // after the number as when it's shown: a unit with a space before it
+    // (" ms") keeps the caret in that space, one without ("%") goes after
+    // the caret
+    let unit_x = if unit.starts_with(' ') { field.right() - MARGIN - 2.0 } else { field.right() - MARGIN + 1.0 };
+    ui.painter().text(Pos2::new(unit_x, rect.center().y), Align2::LEFT_CENTER, unit, font.clone(), theme::DIM);
+    let before = text.clone();
     // the selection a deeper blue, under the light text, so it stays
     // readable (the menus' solid accent would wash the text out)
     let response = ui
         .scope(|ui| {
             ui.visuals_mut().selection.bg_fill = mix(theme::ACCENT, theme::FIELD, 0.4);
             ui.put(
-                rect,
+                field,
                 egui::TextEdit::singleline(&mut text)
                     .id(edit_id)
-                    .font(value_font(13.0))
+                    .font(font.clone())
                     .text_color(theme::TEXT)
-                    .horizontal_align(align)
-                    .margin(egui::Margin::symmetric(4, 1)),
+                    .frame(false)
+                    .desired_width(field_w - 2.0 * MARGIN)
+                    .margin(egui::Margin::symmetric(MARGIN as i8, 1)),
             )
         })
         .inner;
+    if text != before {
+        // the field and unit follow the new width in the next frame
+        ui.ctx().request_repaint();
+    }
     if response.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             // as shown, or plain numbers: units and "%" are optional
@@ -1649,7 +1724,9 @@ fn knob_label_color(hot: bool) -> Color32 {
 }
 
 /// `hot`: under the pointer or being turned, when its value and label light up.
-fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool, hot: bool) {
+/// Returns the rect of what it draws: the dial, the value (unless
+/// typing) and the label.
+fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool, hot: bool) -> Rect {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
     let size = grid::KNOB;
@@ -1670,13 +1747,14 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
     let a = start + span * v;
     p.line_segment([c + Vec2::angled(a) * (r - 14.0), c + Vec2::angled(a) * (r - 8.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
 
+    let mut drawn = Rect::from_center_size(c, Vec2::splat(2.0 * r + 4.0));
     if !typing {
         let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed (Ceiling with the Limiter off): the knob still turns
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        p.text(Pos2::new(top_centre.x, top_centre.y + size - 3.0), Align2::CENTER_TOP, value, value_font(13.0), color);
+        drawn = drawn.union(p.text(Pos2::new(top_centre.x, top_centre.y + size - 3.0), Align2::CENTER_TOP, value, value_font(13.0), color));
     }
-    spaced(
+    drawn.union(spaced(
         ui,
         &label.to_uppercase(),
         label_font(10.5),
@@ -1684,5 +1762,5 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
         1.2,
         Pos2::new(top_centre.x, top_centre.y + size + 13.0),
         Align2::CENTER_TOP,
-    );
+    ))
 }

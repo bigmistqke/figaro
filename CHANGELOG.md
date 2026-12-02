@@ -19,9 +19,15 @@ What changed in each version, in plain words. The newest is on top.
   to come in order, so `hrd` finds Hard tune. In Key, `fs` and `gb` both
   find F#. The up and down arrows move, Enter picks, Esc closes. With the
   pointer on a closed menu, the arrow keys step it to the next entry.
-  Tab moves between the menus and the Voices box: on one, start typing
-  to search it, or press Enter to open it. In the ··· menu, type a
-  Lookahead in ms on its box and press Enter.
+  In the ··· menu, type a Lookahead in ms on its box and press Enter.
+- **Move through the window with Tab.** Tab and Shift-Tab go through the
+  menus, the Voices box and every knob, outlined as you reach them. On a
+  menu, start typing to search it, or press Enter to open it. On a knob,
+  the arrow keys turn it (hold Shift for fine steps), and typing a number
+  or pressing Enter lets you type its value, with its unit shown beside
+  it. Esc or a click lets go; the next Tab picks up where you were, or
+  after what you clicked. The arrow keys also turn a knob under the
+  pointer.
 
 ### Changed
 

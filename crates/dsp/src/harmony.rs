@@ -12,16 +12,22 @@ use crate::shifter::Shifter;
 pub const MAX_VOICES: usize = 4;
 
 /// The steps a voice can sit at, relative to the lead, as bits of
-/// [`Harmony::steps`]: an octave, a 6th, a 5th and a 3rd below, then a 3rd,
-/// 5th, 6th and an octave above.
-pub const STEPS: [Step; 8] = [
+/// [`Harmony::steps`]: an octave, a 7th … a 2nd below, then a 2nd … a 7th
+/// and an octave above.
+pub const STEPS: [Step; 14] = [
     Step::Octave(-1),
+    Step::Degrees(-6),
     Step::Degrees(-5),
     Step::Degrees(-4),
+    Step::Degrees(-3),
     Step::Degrees(-2),
+    Step::Degrees(-1),
+    Step::Degrees(1),
     Step::Degrees(2),
+    Step::Degrees(3),
     Step::Degrees(4),
     Step::Degrees(5),
+    Step::Degrees(6),
     Step::Octave(1),
 ];
 
@@ -40,7 +46,7 @@ pub struct Harmony {
     pub on: bool,
     /// Which of [`STEPS`] have a voice (bit `i` for `STEPS[i]`), when the
     /// notes come from the scale.
-    pub steps: u8,
+    pub steps: u16,
     /// The exact MIDI notes held (bit `n` = note `n`); when non-zero, these
     /// are the voices instead of `steps`.
     pub midi: u128,
@@ -56,7 +62,8 @@ pub struct Harmony {
 impl Default for Harmony {
     fn default() -> Self {
         // a 3rd above
-        Self { on: false, steps: 1 << 4, midi: 0, blend: 0.5, width: 0.5, humanize: 0.3 }
+        // a 3rd above
+        Self { on: false, steps: 1 << 8, midi: 0, blend: 0.5, width: 0.5, humanize: 0.3 }
     }
 }
 
@@ -69,9 +76,12 @@ pub fn step_from(note: i32, step: Step, key: u8, scale: Scale) -> i32 {
             if notes.count_ones() >= 12 {
                 // chromatic: no steps to count, so the major intervals
                 let semitones = match n.abs() {
+                    1 => 2,
                     2 => 4,
+                    3 => 5,
                     4 => 7,
                     5 => 9,
+                    6 => 11,
                     k => k,
                 };
                 return note + n.signum() * semitones;
@@ -229,9 +239,10 @@ mod tests {
 
     #[test]
     fn voices_come_from_the_steps_or_from_midi() {
-        let h = Harmony { steps: (1 << 4) | (1 << 5), ..Default::default() };
+        // a 3rd and a 4th above
+        let h = Harmony { steps: (1 << 8) | (1 << 9), ..Default::default() };
         let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);
-        assert_eq!(&notes[..n], &[64, 67]);
+        assert_eq!(&notes[..n], &[64, 65]);
         // MIDI held: those notes, whatever the steps
         let h = Harmony { midi: (1 << 50) | (1 << 72), ..h };
         let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);

@@ -481,7 +481,7 @@ fn a_harmony_voice_sings_on_its_step_of_the_scale() {
     // alone (blend 1) and in the centre, sings C4 (60). Both modes.
     let input = synth((SR * 1.5) as usize, |_| 220.0);
     for mode in [figaro_dsp::Mode::Grain, figaro_dsp::Mode::Vocoder] {
-        let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 4, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
+        let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 8, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
         let (l, r) = harmony_tracks(&input, Settings { mode, harmony, ..dry_settings() });
         for side in [l, r] {
             let m = median(side);

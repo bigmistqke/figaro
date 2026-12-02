@@ -55,8 +55,9 @@ impl Group {
             Group::Dynamics => &["dynamics", "comp_thresh", "comp_ratio", "comp_attack", "comp_release"],
             Group::Output => &["mix", "out", "limit", "ceiling"],
             Group::Harmony => &[
-                "harmony", "harmony_source", "harmony_latch", "harm_down8", "harm_down6", "harm_down5", "harm_down3", "harm_up3",
-                "harm_up5", "harm_up6", "harm_up8", "blend", "width", "voice_humanize",
+                "harmony", "harmony_source", "harmony_latch", "harm_down8", "harm_down7", "harm_down6", "harm_down5", "harm_down4",
+                "harm_down3", "harm_down2", "harm_up2", "harm_up3", "harm_up4", "harm_up5", "harm_up6", "harm_up7", "harm_up8", "blend",
+                "width", "voice_humanize",
             ],
         }
     }

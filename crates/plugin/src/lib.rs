@@ -210,21 +210,33 @@ pub struct FigaroParams {
     #[id = "harmony_latch"]
     pub harmony_latch: BoolParam,
     /// Which steps of the scale have a voice (from the scale): an octave,
-    /// 6th, 5th and 3rd below, then a 3rd, 5th, 6th and octave above.
+    /// a 7th … a 2nd below, then a 2nd … a 7th and an octave above.
     #[id = "harm_down8"]
     pub harm_down8: BoolParam,
+    #[id = "harm_down7"]
+    pub harm_down7: BoolParam,
     #[id = "harm_down6"]
     pub harm_down6: BoolParam,
     #[id = "harm_down5"]
     pub harm_down5: BoolParam,
+    #[id = "harm_down4"]
+    pub harm_down4: BoolParam,
     #[id = "harm_down3"]
     pub harm_down3: BoolParam,
+    #[id = "harm_down2"]
+    pub harm_down2: BoolParam,
+    #[id = "harm_up2"]
+    pub harm_up2: BoolParam,
     #[id = "harm_up3"]
     pub harm_up3: BoolParam,
+    #[id = "harm_up4"]
+    pub harm_up4: BoolParam,
     #[id = "harm_up5"]
     pub harm_up5: BoolParam,
     #[id = "harm_up6"]
     pub harm_up6: BoolParam,
+    #[id = "harm_up7"]
+    pub harm_up7: BoolParam,
     #[id = "harm_up8"]
     pub harm_up8: BoolParam,
     #[id = "blend"]
@@ -245,15 +257,21 @@ pub struct FigaroParams {
 impl FigaroParams {
     /// The Note parameters, C first.
     /// The harmony steps, in the order of `figaro_dsp::harmony::STEPS`.
-    pub fn harmony_steps(&self) -> [&BoolParam; 8] {
+    pub fn harmony_steps(&self) -> [&BoolParam; 14] {
         [
             &self.harm_down8,
+            &self.harm_down7,
             &self.harm_down6,
             &self.harm_down5,
+            &self.harm_down4,
             &self.harm_down3,
+            &self.harm_down2,
+            &self.harm_up2,
             &self.harm_up3,
+            &self.harm_up4,
             &self.harm_up5,
             &self.harm_up6,
+            &self.harm_up7,
             &self.harm_up8,
         ]
     }
@@ -406,12 +424,18 @@ impl Default for FigaroParams {
             harmony_source: EnumParam::new("Harmony Source", HarmonySourceParam::Scale),
             harmony_latch: BoolParam::new("Harmony Latch", false),
             harm_down8: BoolParam::new("Harmony Octave Below", false),
+            harm_down7: BoolParam::new("Harmony 7th Below", false),
             harm_down6: BoolParam::new("Harmony 6th Below", false),
             harm_down5: BoolParam::new("Harmony 5th Below", false),
+            harm_down4: BoolParam::new("Harmony 4th Below", false),
             harm_down3: BoolParam::new("Harmony 3rd Below", false),
+            harm_down2: BoolParam::new("Harmony 2nd Below", false),
+            harm_up2: BoolParam::new("Harmony 2nd Above", false),
             harm_up3: BoolParam::new("Harmony 3rd Above", true),
+            harm_up4: BoolParam::new("Harmony 4th Above", false),
             harm_up5: BoolParam::new("Harmony 5th Above", false),
             harm_up6: BoolParam::new("Harmony 6th Above", false),
+            harm_up7: BoolParam::new("Harmony 7th Above", false),
             harm_up8: BoolParam::new("Harmony Octave Above", false),
             blend: percent("Blend", Harmony::default().blend),
             width: percent("Width", Harmony::default().width),
@@ -502,7 +526,7 @@ impl Figaro {
             limiter_db: p.ceiling.value(),
             harmony: {
                 let from_midi = p.harmony_source.value() == HarmonySourceParam::Midi;
-                let steps = p.harmony_steps().iter().enumerate().fold(0u8, |m, (i, b)| if b.value() { m | (1 << i) } else { m });
+                let steps = p.harmony_steps().iter().enumerate().fold(0u16, |m, (i, b)| if b.value() { m | (1 << i) } else { m });
                 Harmony {
                     on: p.harmony.value(),
                     // from MIDI with nothing held: no voices

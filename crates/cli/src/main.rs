@@ -17,7 +17,7 @@
 //! with the input.
 //!
 //! `--harmony` takes steps of the scale for the voices, comma-separated:
-//! 3, 5, 6 or 8 above, -3, -5, -6 or -8 below. `--harmony-midi` takes
+//! 2 to 8 above, -2 to -8 below. `--harmony-midi` takes
 //! notes (C4, F#3, …) as if held on a MIDI keyboard.
 
 use figaro_dsp::{Detail, Engine, Mode, Scale, Settings};
@@ -44,9 +44,9 @@ fn parse_scale(s: &str) -> Option<Scale> {
 }
 
 /// "3,5,-8" to bits of `figaro_dsp::harmony::STEPS`.
-fn parse_steps(s: &str) -> Option<u8> {
-    const NAMES: [&str; 8] = ["-8", "-6", "-5", "-3", "3", "5", "6", "8"];
-    s.split(',').try_fold(0u8, |m, step| NAMES.iter().position(|n| *n == step.trim()).map(|i| m | (1 << i)))
+fn parse_steps(s: &str) -> Option<u16> {
+    const NAMES: [&str; 14] = ["-8", "-7", "-6", "-5", "-4", "-3", "-2", "2", "3", "4", "5", "6", "7", "8"];
+    s.split(',').try_fold(0u16, |m, step| NAMES.iter().position(|n| *n == step.trim()).map(|i| m | (1 << i)))
 }
 
 /// "C4,F#3" to exact MIDI notes (C4 = 60).

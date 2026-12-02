@@ -32,16 +32,18 @@ pub struct CompressorSettings {
 impl CompressorSettings {
     /// The default: the compressor the reference's saved state lists, gentle
     /// and slow, so the level still moves from syllable to syllable. It is
-    /// what the user's sets run on.
+    /// what the user's sets run on. Its +2 dB makeup is in the default
+    /// output gain instead (`Settings::default`): one gain fewer to set.
     pub const GENTLE: Self =
-        Self { threshold_db: -19.0, ratio: 1.5, attack_ms: 141.0, release_ms: 345.0, makeup_db: 2.0 };
+        Self { threshold_db: -19.0, ratio: 1.5, attack_ms: 141.0, release_ms: 345.0, makeup_db: 0.0 };
     /// Denser, opt-in: fitted to the reference's renders of the user's takes
     /// (output level per input level, per 20 ms window). The gentle numbers
     /// in this compressor barely touch syllable-scale level changes, which
     /// the reference evens out on loud takes; this faster, high-threshold
-    /// compressor with less makeup lands 0.1-0.6 dB closer on every take.
+    /// compressor with +1 dB makeup (1 dB less than the gentle one's, now in
+    /// the output gain) lands 0.1-0.6 dB closer on every take.
     pub const PUNCHY: Self =
-        Self { threshold_db: -6.0, ratio: 5.0, attack_ms: 20.0, release_ms: 80.0, makeup_db: 1.0 };
+        Self { threshold_db: -6.0, ratio: 5.0, attack_ms: 20.0, release_ms: 80.0, makeup_db: 0.0 };
     pub const OFF: Self = Self { ratio: 1.0, makeup_db: 0.0, ..Self::GENTLE };
 }
 

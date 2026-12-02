@@ -147,7 +147,8 @@ impl Default for Settings {
             smooth: 0.2,
             consonants_db: 2.0,
             compressor: CompressorSettings::GENTLE,
-            output_gain_db: 1.0,
+            // 1 dB, plus the reference compressor's +2 dB makeup
+            output_gain_db: 3.0,
             limiter: true,
             limiter_db: 0.0,
             harmony: Harmony::default(),

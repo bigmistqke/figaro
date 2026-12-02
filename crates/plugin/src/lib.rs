@@ -142,8 +142,6 @@ pub struct FigaroParams {
     pub comp_attack: FloatParam,
     #[id = "comp_release"]
     pub comp_release: FloatParam,
-    #[id = "comp_makeup"]
-    pub comp_makeup: FloatParam,
     #[id = "out"]
     pub output_gain: FloatParam,
     #[id = "limit"]
@@ -350,13 +348,6 @@ impl Default for FigaroParams {
             )
             .with_unit(" ms")
             .with_step_size(1.0),
-            comp_makeup: FloatParam::new(
-                "Comp Makeup",
-                d.compressor.makeup_db,
-                FloatRange::Linear { min: 0.0, max: 24.0 },
-            )
-            .with_unit(" dB")
-            .with_step_size(0.1),
             output_gain: FloatParam::new(
                 "Output",
                 d.output_gain_db,
@@ -475,7 +466,7 @@ impl Figaro {
                     ratio: p.comp_ratio.value(),
                     attack_ms: p.comp_attack.value(),
                     release_ms: p.comp_release.value(),
-                    makeup_db: p.comp_makeup.value(),
+                    makeup_db: 0.0,
                 }
             } else {
                 CompressorSettings::OFF

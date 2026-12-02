@@ -1145,13 +1145,12 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     knob(ui, Pos2::new(spread(c, 2, 1), top), &params.smooth, "Smooth", setter, off);
     knob(ui, Pos2::new(c.center().x, row2), &params.consonants, "Consonants", setter, off);
 
-    // Dynamics: Thresh, Ratio, Makeup; Attack, Release centred under them; its dot bypasses it
+    // Dynamics: Thresh, Ratio above Attack, Release; its dot bypasses it
     let c = columns[2];
     let t = title(ui, "Dynamics", Pos2::new(c.left() + pad, o.y + pad));
     let off = !module_dot(ui, c, t, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
-    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.comp_threshold, "Thresh", setter, off);
-    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.comp_ratio, "Ratio", setter, off);
-    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.comp_makeup, "Makeup", setter, off);
+    knob(ui, Pos2::new(packed(c, 2, 0), top), &params.comp_threshold, "Thresh", setter, off);
+    knob(ui, Pos2::new(packed(c, 2, 1), top), &params.comp_ratio, "Ratio", setter, off);
     knob(ui, Pos2::new(packed(c, 2, 0), row2), &params.comp_attack, "Attack", setter, off);
     knob(ui, Pos2::new(packed(c, 2, 1), row2), &params.comp_release, "Release", setter, off);
 

@@ -49,7 +49,7 @@ impl Group {
             ],
             Group::Tuning => &["mode", "retune", "amount", "natural", "humanize", "flex", "vibrato"],
             Group::Tone => &["tone", "gate", "smooth", "consonants"],
-            Group::Dynamics => &["dynamics", "comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup"],
+            Group::Dynamics => &["dynamics", "comp_thresh", "comp_ratio", "comp_attack", "comp_release"],
             Group::Output => &["mix", "out", "limit", "ceiling"],
             Group::Harmony => &[
                 "harmony", "harmony_source", "harmony_latch", "harm_down8", "harm_down6", "harm_down5", "harm_down3", "harm_up3",
@@ -136,7 +136,6 @@ fn sound(name: &str, s: &Settings) -> Preset {
             ("comp_ratio", c.ratio),
             ("comp_attack", c.attack_ms),
             ("comp_release", c.release_ms),
-            ("comp_makeup", c.makeup_db),
             ("mix", s.mix),
             ("out", s.output_gain_db),
             ("limit", if s.limiter { 1.0 } else { 0.0 }),
@@ -150,7 +149,8 @@ fn sound(name: &str, s: &Settings) -> Preset {
 pub fn builtin() -> Vec<Preset> {
     let default = Settings::default();
     // Denser: the compressor evens out the level from syllable to syllable.
-    let punchy = Settings { compressor: CompressorSettings::PUNCHY, ..default };
+    // its makeup, 1 dB less than the gentle one's, in the output gain
+    let punchy = Settings { compressor: CompressorSettings::PUNCHY, output_gain_db: default.output_gain_db - 1.0, ..default };
     let tuning = |name: &str, pairs: &[(&str, f32)]| Preset { name: name.into(), values: values(pairs), builtin: true };
     vec![
         sound("Default", &default),

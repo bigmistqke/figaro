@@ -159,6 +159,8 @@ fn install_fonts(ctx: &egui::Context) {
     v.widgets.active.bg_stroke = Stroke::new(1.0_f32, hover_color());
     v.widgets.active.corner_radius = egui::CornerRadius::same(4);
     v.window_stroke = Stroke::new(1.0_f32, theme::LINE);
+    // tooltips wrap instead of running across the window
+    style.spacing.tooltip_width = 220.0;
     ctx.set_style(style);
 }
 
@@ -172,41 +174,10 @@ fn hover_color() -> Color32 {
     mix(theme::ACCENT, Color32::WHITE, 0.25)
 }
 
-/// Tooltips of our own, centred under the control they explain and kept
-/// inside the window (egui's sit at the pointer, unscaled).
-trait Hint {
-    /// Shows `text` under this control once the pointer has rested on it.
-    fn hint(self, text: impl Into<String>) -> Self;
-}
-
-impl Hint for egui::Response {
-    fn hint(self, text: impl Into<String>) -> Self {
-        let resting = self.ctx.input(|i| i.pointer.time_since_last_movement() > 0.45);
-        if self.hovered() && !self.dragged() && resting {
-            show_hint(&self.ctx, self.rect, text.into());
-        }
-        self
-    }
-}
-
-fn show_hint(ctx: &egui::Context, anchor: Rect, text: String) {
-    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("figaro-hint"));
-    scaled(ctx, layer);
-    let galley = ctx.fonts(|f| f.layout(text, label_font(13.5), theme::TEXT, 280.0));
-    let pad = Vec2::new(10.0, 7.0);
-    let size = galley.size() + 2.0 * pad;
-    // centred under the control; above it if it would run off the bottom;
-    // pushed in from the window's sides
-    let mut top = anchor.bottom() + 6.0;
-    if top + size.y > HEIGHT - 4.0 {
-        top = anchor.top() - 6.0 - size.y;
-    }
-    let left = (anchor.center().x - size.x / 2.0).clamp(6.0, WIDTH - 6.0 - size.x);
-    let rect = Rect::from_min_size(Pos2::new(left, top), size);
-    let p = ctx.layer_painter(layer);
-    p.rect_filled(rect, 4.0, theme::PANEL);
-    p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
-    p.galley(rect.min + pad, galley, theme::TEXT);
+/// A tooltip's text. Tooltips aren't drawn at the window's 75 %, so
+/// they get a smaller face of their own (and a width cap, in the style).
+fn tip(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text).font(label_font(10.5)).color(theme::TEXT)
 }
 
 /// `a` mixed into `b` by `t` (0 = all `b`), opaque.
@@ -379,7 +350,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         }
         if let Some(dir) = &state.dir {
             let text = egui::RichText::new("Open folder").font(value_font(13.5));
-            if ui.selectable_label(false, text).hint(dir.display().to_string()).clicked() {
+            if ui.selectable_label(false, text).on_hover_text(tip(dir.display().to_string())).clicked() {
                 let _ = std::fs::create_dir_all(dir);
                 // the system's file manager
                 let opener = if cfg!(target_os = "windows") {
@@ -456,7 +427,7 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
     let galley = ui.fonts(|f| f.layout_job(job));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, 26.0), Sense::hover());
     ui.painter().galley(Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0), galley, theme::DIM);
-    response.hint(hint);
+    response.on_hover_text(tip(hint));
 }
 
 /// Width of the controls in the ··· menu, which line up in one column.
@@ -478,7 +449,7 @@ fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
         let response = ui
             .interact(r, ui.id().with((id, dir as u8)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
-            .hint(hint);
+            .on_hover_text(tip(hint));
         triangle(ui, r.center(), 4.0, dir, theme::DIM);
         if response.hovered() {
             let corners = if step < 0.0 {
@@ -943,7 +914,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .hint(if on { "Harmony on" } else { "Harmony off" });
+        .on_hover_text(tip(if on { "Harmony on" } else { "Harmony off" }));
     paint_dot(ui, dot, on, dot_response.hovered());
     if dot_response.clicked() {
         setter.begin_set_parameter(&params.harmony);
@@ -968,7 +939,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         let response = ui
             .interact(latch, ui.id().with("latch"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
-            .hint("Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release.");
+            .on_hover_text(tip("Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release."));
         let p = ui.painter();
         p.rect_filled(latch, 4.0, lit_fill(lit, response.hovered(), fade));
         p.rect_stroke(latch, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
@@ -1010,7 +981,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             let response = ui
                 .interact(cell, ui.id().with(("step", i)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
-                .hint(HINTS[i]);
+                .on_hover_text(tip(HINTS[i]));
             let p = ui.painter();
             // selected as a switch's option is: solid accent, dark text
             p.rect_filled(cell, 4.0, lit_fill(lit, response.hovered(), fade));
@@ -1190,7 +1161,7 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .hint(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" });
+        .on_hover_text(tip(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" }));
     paint_dot(ui, dot, on, dot_response.hovered());
     if dot_response.clicked() {
         setter.begin_set_parameter(&params.limiter);
@@ -1225,7 +1196,7 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
             let response = ui
                 .interact(rect, id.with("value"), Sense::click())
                 .on_hover_cursor(CursorIcon::Text)
-                .hint("Click to type a value");
+                .on_hover_text(tip("Click to type a value"));
             if !response.clicked() {
                 return false;
             }

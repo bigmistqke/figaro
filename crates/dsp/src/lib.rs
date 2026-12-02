@@ -10,7 +10,7 @@ pub mod shifter;
 pub mod tone;
 
 pub use harmony::Harmony;
-pub use scale::{Scale, TuneParams};
+pub use scale::{AddedVibrato, Scale, TuneParams};
 
 /// How the voice is moved to the target pitch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -83,6 +83,8 @@ pub struct Settings {
     pub humanize: f32,
     pub flex: f32,
     pub vibrato: f32,
+    /// A vibrato added on top of the corrected pitch.
+    pub added_vibrato: AddedVibrato,
 
     /// 0..=1 dry/wet.
     pub mix: f32,
@@ -118,6 +120,7 @@ impl Settings {
             humanize: (self.humanize + n).min(1.0),
             flex: (self.flex + 0.5 * n).min(1.0),
             vibrato: (self.vibrato + n).min(1.0),
+            added: self.added_vibrato,
         }
     }
 
@@ -142,6 +145,7 @@ impl Default for Settings {
             humanize: 0.0,
             flex: 0.0,
             vibrato: 0.0,
+            added_vibrato: AddedVibrato { on: false, rate_hz: 5.5, depth_cents: 30.0, onset_ms: 200.0 },
             mix: 1.0,
             gate_db: -55.0,
             smooth: 0.2,

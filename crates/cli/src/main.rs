@@ -7,6 +7,7 @@
 //!            [--comp-release 345] [--comp-makeup 2]
 //!            [--gain 3] [--no-limiter] [--ceiling dBFS] [--plain]
 //!            [--harmony 3,5 | --harmony-midi C4,E4] [--blend 0.5] [--width 0.5] [--voice-humanize 0.3]
+//!            [--vib-rate 5.5] [--vib-depth 30] [--vib-onset 200]
 //!
 //! Options apply in order, so `--plain --smooth 0.5` turns the tone chain
 //! off except for the smoothing.
@@ -127,11 +128,23 @@ fn run() -> Result<(), String> {
                 settings.harmony.midi = parse_notes(&v).ok_or(format!("bad notes {v} (like C4,E4)"))?;
                 settings.harmony.on = true;
             }
+            "--vib-rate" => {
+                settings.added_vibrato.rate_hz = num(value("--vib-rate")?)?;
+                settings.added_vibrato.on = true;
+            }
+            "--vib-depth" => {
+                settings.added_vibrato.depth_cents = num(value("--vib-depth")?)?;
+                settings.added_vibrato.on = true;
+            }
+            "--vib-onset" => {
+                settings.added_vibrato.onset_ms = num(value("--vib-onset")?)?;
+                settings.added_vibrato.on = true;
+            }
             "--blend" => settings.harmony.blend = num(value("--blend")?)?,
             "--width" => settings.harmony.width = num(value("--width")?)?,
             "--voice-humanize" => settings.harmony.humanize = num(value("--voice-humanize")?)?,
             "-h" | "--help" => {
-                println!("usage: figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms] [--harmony steps like 3,5,-8 | --harmony-midi notes like C4,E4] [--blend 0..1] [--width 0..1] [--voice-humanize 0..1]");
+                println!("usage: figaro <in.wav> <out.wav> [--mode grain|vocoder] [--detail high|medium|low] [--key C#] [--scale major|minor|chromatic|harmonic-minor|major-pentatonic|minor-pentatonic|blues] [--retune ms] [--amount 0..1] [--naturalness|--humanize|--flex|--vibrato 0..1] [--mix 0..1] [--gate dBFS] [--smooth 0..1] [--consonants dB] [--comp-threshold dB] [--comp-ratio n (1 = off)] [--comp-attack ms] [--comp-release ms] [--comp-makeup dB] [--gain dB] [--no-limiter] [--plain (tuning only, no tone chain)] [--lookahead ms] [--harmony steps like 3,5,-8 | --harmony-midi notes like C4,E4] [--blend 0..1] [--width 0..1] [--voice-humanize 0..1] [--vib-rate Hz] [--vib-depth cents] [--vib-onset ms (any of these adds a vibrato)]");
                 return Ok(());
             }
             _ => positional.push(arg.clone()),

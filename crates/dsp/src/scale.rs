@@ -105,6 +105,23 @@ pub fn quantize(midi: f32, key: u8, scale: Scale, current: Option<i32>, hysteres
     }
 }
 
+/// A vibrato of Figaro's own, added on top of the corrected pitch: the
+/// usual way to make a hard-tuned held note sound sung again.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct AddedVibrato {
+    pub on: bool,
+    /// How fast it wobbles (singers: about 5–7 Hz).
+    pub rate_hz: f32,
+    /// How far it swings either side of the note, in cents.
+    pub depth_cents: f32,
+    /// How long a note is held before the vibrato comes in; it then fades
+    /// in over 150 ms, as a singer lets a long note bloom.
+    pub onset_ms: f32,
+}
+
+/// How long the added vibrato takes to fade in once its onset has passed.
+const VIBRATO_FADE_S: f32 = 0.15;
+
 /// How the tracker chooses and approaches the target pitch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TuneParams {
@@ -125,11 +142,22 @@ pub struct TuneParams {
     /// 0..=1: how much of the singer's own vibrato is kept on top of the
     /// corrected note (0 = flat, 1 = all of it).
     pub vibrato: f32,
+    /// A vibrato added on top.
+    pub added: AddedVibrato,
 }
 
 impl Default for TuneParams {
     fn default() -> Self {
-        Self { key: 0, scale: Scale::Chromatic, retune_ms: 0.0, amount: 1.0, humanize: 0.0, flex: 0.0, vibrato: 0.0 }
+        Self {
+            key: 0,
+            scale: Scale::Chromatic,
+            retune_ms: 0.0,
+            amount: 1.0,
+            humanize: 0.0,
+            flex: 0.0,
+            vibrato: 0.0,
+            added: AddedVibrato::default(),
+        }
     }
 }
 
@@ -152,6 +180,8 @@ pub struct NoteTracker {
     /// A different note the pitch is heading to, and for how long.
     pending: Option<(i32, f32)>,
     pub hysteresis: f32,
+    /// The added vibrato's phase, in cycles.
+    vibrato_phase: f32,
     /// A new note must persist this long before the output switches to it,
     /// so vibrato peaks crossing the midpoint don't flip the note.
     pub dwell: f32,
@@ -167,6 +197,7 @@ impl NoteTracker {
         self.correction = 0.0;
         self.age = 0.0;
         self.pending = None;
+        self.vibrato_phase = 0.0;
     }
 
     pub fn current_note(&self) -> Option<i32> {
@@ -252,7 +283,17 @@ impl NoteTracker {
             let alpha = 1.0 - (-dt / (retune_ms * 0.001)).exp();
             self.correction += (wanted - self.correction) * alpha;
         }
-        Some(midi + self.correction)
+
+        // The added vibrato, on top of everything (not slowed by Retune):
+        // it waits for the onset after each new note, then fades in.
+        let mut added = 0.0;
+        let v = p.added;
+        if v.on && v.depth_cents > 0.0 {
+            self.vibrato_phase = (self.vibrato_phase + v.rate_hz.max(0.0) * dt).fract();
+            let bloom = ((self.age - v.onset_ms.max(0.0) * 0.001) / VIBRATO_FADE_S).clamp(0.0, 1.0);
+            added = v.depth_cents * 0.01 * bloom * (std::f32::consts::TAU * self.vibrato_phase).sin();
+        }
+        Some(midi + self.correction + added)
     }
 }
 
@@ -359,5 +400,31 @@ mod tests {
             out = t.update(Some(64.0), &p, 0.01).unwrap();
         }
         assert!((out - 48.4).abs() < 1e-3, "{out}");
+    }
+
+    #[test]
+    fn the_added_vibrato_waits_for_its_onset_then_swings_by_its_depth() {
+        // a steady C4, hard tuned: flat until 200 ms in, then ±0.4 semitones
+        let mut t = NoteTracker::new();
+        let added = AddedVibrato { on: true, rate_hz: 5.0, depth_cents: 40.0, onset_ms: 200.0 };
+        let p = TuneParams { added, ..Default::default() };
+        let out: Vec<f32> = (0..200).map(|_| t.update(Some(60.0), &p, 0.005).unwrap()).collect();
+        // before the onset (the first 200 ms): on the note
+        assert!(out[..39].iter().all(|m| (m - 60.0).abs() < 1e-4), "vibrato before its onset");
+        // after it has bloomed (from 350 ms): swinging by the depth
+        let late = &out[75..];
+        let (lo, hi) = late.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &m| (lo.min(m), hi.max(m)));
+        assert!((hi - 60.4).abs() < 0.02 && (lo - 59.6).abs() < 0.02, "swings {lo}..{hi}");
+    }
+
+    #[test]
+    fn the_added_vibrato_off_changes_nothing() {
+        let mut a = NoteTracker::new();
+        let mut b = NoteTracker::new();
+        let off = TuneParams { added: AddedVibrato { on: false, rate_hz: 6.0, depth_cents: 50.0, onset_ms: 0.0 }, ..Default::default() };
+        for i in 0..100 {
+            let m = 60.0 + 0.3 * (i as f32 * 0.1).sin();
+            assert_eq!(a.update(Some(m), &TuneParams::default(), 0.005), b.update(Some(m), &off, 0.005));
+        }
     }
 }

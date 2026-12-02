@@ -6,7 +6,7 @@ use nih_plug_egui::EguiState;
 use figaro_dsp::{AddedVibrato, CompressorSettings, Detail, Engine, Harmony, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 mod editor;
 pub mod presets;
@@ -209,6 +209,10 @@ pub struct FigaroParams {
     /// until the next is played. Off, the voices stop on release.
     #[id = "harmony_latch"]
     pub harmony_latch: BoolParam,
+    /// How many voices may sing at once. Past it, the steps (or MIDI
+    /// notes) taken up longest ago go quiet: lit, but muted.
+    #[id = "harmony_voices"]
+    pub harmony_voices: IntParam,
     /// Which steps of the scale have a voice (from the scale): an octave,
     /// a 7th … a 2nd below, then a 2nd … a 7th and an octave above.
     #[id = "harm_down8"]
@@ -252,10 +256,27 @@ pub struct FigaroParams {
     /// The name of the preset last loaded or saved, kept with the project.
     #[persist = "preset"]
     pub preset_name: Arc<RwLock<String>>,
+    /// The lit harmony steps (indices into `harmony_steps`), in the order
+    /// they were lit, oldest first: which are muted past Voices depends on
+    /// it, so it is kept with the project.
+    #[persist = "harmony-order"]
+    pub harmony_order: Arc<Mutex<Vec<u8>>>,
+}
+
+/// Brings `order` (step indices, oldest lit first) up to date with the
+/// steps lit now (`lit`, a bit per step): unlit steps leave it, newly lit
+/// ones join at the end, lowest first. Returns the newest `voices` of them.
+fn sounding(order: &mut Vec<u8>, lit: u16, voices: usize) -> u16 {
+    order.retain(|&i| i < 14 && lit & (1 << i) != 0);
+    for i in 0..14u8 {
+        if lit & (1 << i) != 0 && !order.contains(&i) {
+            order.push(i);
+        }
+    }
+    order.iter().rev().take(voices).fold(0, |m, &i| m | (1 << i))
 }
 
 impl FigaroParams {
-    /// The Note parameters, C first.
     /// The harmony steps, in the order of `figaro_dsp::harmony::STEPS`.
     pub fn harmony_steps(&self) -> [&BoolParam; 14] {
         [
@@ -276,6 +297,23 @@ impl FigaroParams {
         ]
     }
 
+    /// The lit harmony steps, bit `i` for `harmony_steps()[i]`.
+    pub fn lit_steps(&self) -> u16 {
+        self.harmony_steps().iter().enumerate().fold(0, |m, (i, b)| if b.value() { m | (1 << i) } else { m })
+    }
+
+    /// The lit harmony steps that sing: the last Voices of them to be lit.
+    /// Lighting one more takes over from the one lit longest ago, which
+    /// stays lit but muted. Steps lit together (by a preset, or a project
+    /// from before the order was kept) count as lit lowest first. `None`
+    /// while the window and the audio thread both update the order: the
+    /// audio thread doesn't wait for it.
+    pub fn sounding_steps(&self) -> Option<u16> {
+        let mut order = self.harmony_order.try_lock().ok()?;
+        Some(sounding(&mut order, self.lit_steps(), self.harmony_voices.value().max(0) as usize))
+    }
+
+    /// The Note parameters, C first.
     pub fn notes(&self) -> [&BoolParam; 12] {
         [
             &self.note_c,
@@ -423,6 +461,7 @@ impl Default for FigaroParams {
             harmony: BoolParam::new("Harmony", false),
             harmony_source: EnumParam::new("Harmony Source", HarmonySourceParam::Scale),
             harmony_latch: BoolParam::new("Harmony Latch", false),
+            harmony_voices: IntParam::new("Harmony Voices", 4, IntRange::Linear { min: 1, max: figaro_dsp::harmony::MAX_VOICES as i32 }),
             harm_down8: BoolParam::new("Harmony Octave Below", false),
             harm_down7: BoolParam::new("Harmony 7th Below", false),
             harm_down6: BoolParam::new("Harmony 6th Below", false),
@@ -442,6 +481,8 @@ impl Default for FigaroParams {
             voice_humanize: percent("Voice Humanize", Harmony::default().humanize),
             editor_state: editor::default_state(),
             preset_name: Arc::new(RwLock::new("Default".into())),
+            // room for every step, so the audio thread never grows it
+            harmony_order: Arc::new(Mutex::new(Vec::with_capacity(14))),
         }
     }
 }
@@ -454,9 +495,15 @@ pub struct Figaro {
     sung: Arc<AtomicI32>,
     /// MIDI notes held now, by note number.
     held: [bool; 128],
-    /// The last MIDI notes held (bit `n` = note `n`), kept after they're
-    /// released for the harmony's Latch.
-    last_held: u128,
+    /// The notes held now in the order they were pressed, oldest first:
+    /// the newest Voices of them are the harmony voices.
+    pressed: Vec<u8>,
+    /// The harmony voices among the last MIDI notes held (bit `n` = note
+    /// `n`), kept after they're released for the harmony's Latch.
+    last_voices: u128,
+    /// The harmony steps that sing, from the last time their order could
+    /// be read (see `FigaroParams::sounding_steps`).
+    sounding: u16,
     /// The pitch classes MIDI tunes to right now (bit 0 = C), 0 when the
     /// scale is in charge: written by the audio thread, read by the window.
     midi_notes: Arc<AtomicU16>,
@@ -471,7 +518,9 @@ impl Default for Figaro {
             engine: Engine::new(48_000.0),
             sung: Arc::new(AtomicI32::new(-1)),
             held: [false; 128],
-            last_held: 0,
+            pressed: Vec::with_capacity(128),
+            last_voices: 0,
+            sounding: 0,
             midi_notes: Arc::new(AtomicU16::new(0)),
             voices: Arc::new(AtomicU16::new(0)),
         }
@@ -526,7 +575,7 @@ impl Figaro {
             limiter_db: p.ceiling.value(),
             harmony: {
                 let from_midi = p.harmony_source.value() == HarmonySourceParam::Midi;
-                let steps = p.harmony_steps().iter().enumerate().fold(0u16, |m, (i, b)| if b.value() { m | (1 << i) } else { m });
+                let steps = self.sounding;
                 Harmony {
                     on: p.harmony.value(),
                     // from MIDI with nothing held: no voices
@@ -607,7 +656,8 @@ impl Plugin for Figaro {
     fn reset(&mut self) {
         self.engine.reset();
         self.held = [false; 128];
-        self.last_held = 0;
+        self.pressed.clear();
+        self.last_voices = 0;
     }
 
     fn process(
@@ -622,23 +672,34 @@ impl Plugin for Figaro {
         // MIDI notes, read once per block: the held notes, octave and all,
         // become the scale while held, or the harmony voices.
         while let Some(event) = context.next_event() {
-            match event {
-                NoteEvent::NoteOn { note, velocity, .. } => self.held[note as usize] = velocity > 0.0,
-                NoteEvent::NoteOff { note, .. } | NoteEvent::Choke { note, .. } => self.held[note as usize] = false,
-                _ => {}
+            let (note, down) = match event {
+                NoteEvent::NoteOn { note, velocity, .. } => (note, velocity > 0.0),
+                NoteEvent::NoteOff { note, .. } | NoteEvent::Choke { note, .. } => (note, false),
+                _ => continue,
+            };
+            self.held[note as usize] = down;
+            self.pressed.retain(|&n| n != note);
+            if down {
+                self.pressed.push(note);
             }
         }
         let held = (0..128).filter(|&n| self.held[n]).fold(0u128, |m, n| m | (1 << n));
+        // the harmony voices: the newest Voices of the notes held
+        let voices = self.params.harmony_voices.value().max(0) as usize;
+        let newest = self.pressed.iter().rev().take(voices).fold(0u128, |m, &n| m | (1 << n));
         if held != 0 {
-            self.last_held = held;
+            self.last_voices = newest;
         }
         // With harmony from MIDI, the notes are the voices' (kept after
         // release with Latch) and the lead keeps to the scale; otherwise
         // they tune the lead while held, which goes back to the scale on
         // release, as other tuners do.
         let to_voices = self.params.harmony.value() && self.params.harmony_source.value() == HarmonySourceParam::Midi;
-        let latched = if held == 0 && self.params.harmony_latch.value() { self.last_held } else { held };
+        let latched = if held == 0 && self.params.harmony_latch.value() { self.last_voices } else { newest };
         let (lead_midi, voice_midi) = if to_voices { (0, latched) } else { (held, 0) };
+        if let Some(sounding) = self.params.sounding_steps() {
+            self.sounding = sounding;
+        }
         self.midi_notes.store(if lead_midi == 0 { 0 } else { Scale::Exact(lead_midi).notes(0) }, Ordering::Relaxed);
 
         let settings = self.settings(lead_midi, voice_midi);
@@ -692,3 +753,41 @@ impl Vst3Plugin for Figaro {
 
 nih_export_clap!(Figaro);
 nih_export_vst3!(Figaro);
+
+#[cfg(test)]
+mod tests {
+    use super::sounding;
+
+    // steps by index: 0 = an octave below, 8 = a 3rd above, 10 = a 5th
+    // above, 13 = an octave above
+    const DOWN8: u16 = 1 << 0;
+    const UP3: u16 = 1 << 8;
+    const UP5: u16 = 1 << 10;
+    const UP8: u16 = 1 << 13;
+
+    #[test]
+    fn past_voices_the_step_lit_longest_ago_is_muted() {
+        let mut order = Vec::new();
+        // lit one by one: the 5th, the octave below, the 3rd
+        let mut lit = 0;
+        for step in [UP5, DOWN8, UP3] {
+            lit |= step;
+            sounding(&mut order, lit, 2);
+        }
+        // three lit, two may sing: the 5th, lit first, is muted
+        assert_eq!(sounding(&mut order, lit, 2), DOWN8 | UP3);
+        // unlit and lit again, the 5th is the newest: the octave below goes
+        sounding(&mut order, lit & !UP5, 2);
+        assert_eq!(sounding(&mut order, lit, 2), UP3 | UP5);
+        // one voice: only the newest; room for all: all sing
+        assert_eq!(sounding(&mut order, lit, 1), UP5);
+        assert_eq!(sounding(&mut order, lit, 8), lit);
+    }
+
+    #[test]
+    fn steps_lit_together_count_as_lit_lowest_first() {
+        // as when a preset lights them all at once
+        let mut order = Vec::new();
+        assert_eq!(sounding(&mut order, DOWN8 | UP3 | UP5 | UP8, 2), UP5 | UP8);
+    }
+}

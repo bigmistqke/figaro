@@ -55,7 +55,7 @@ impl Group {
             Group::Dynamics => &["dynamics", "comp_thresh", "comp_ratio", "comp_attack", "comp_release"],
             Group::Output => &["mix", "out", "limit", "ceiling"],
             Group::Harmony => &[
-                "harmony", "harmony_source", "harmony_latch", "harm_down8", "harm_down7", "harm_down6", "harm_down5", "harm_down4",
+                "harmony", "harmony_source", "harmony_latch", "harmony_voices", "harm_down8", "harm_down7", "harm_down6", "harm_down5", "harm_down4",
                 "harm_down3", "harm_down2", "harm_up2", "harm_up3", "harm_up4", "harm_up5", "harm_up6", "harm_up7", "harm_up8", "blend",
                 "width", "voice_humanize",
             ],
@@ -180,7 +180,7 @@ pub fn builtin() -> Vec<Preset> {
 
 /// Only the Harmony group: a choir around the lead, from the scale. An
 /// octave below, a 3rd and a 5th above and an octave above (four voices,
-/// the most there are), spread wide and loosened so they sound like
+/// and room for four), spread wide and loosened so they sound like
 /// several singers, as loud as the lead.
 fn epic() -> Preset {
     const STEPS: [&str; 14] = [
@@ -192,6 +192,7 @@ fn epic() -> Preset {
         ("harmony", 1.0),
         ("harmony_source", 0.0),
         ("harmony_latch", 0.0),
+        ("harmony_voices", 4.0),
         ("blend", 0.5),
         ("width", 1.0),
         ("voice_humanize", 0.6),

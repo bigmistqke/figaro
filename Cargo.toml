@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dsp", "crates/plugin", "crates/cli", "xtask"]
+members = ["crates/dsp", "crates/plugin", "crates/cli", "crates/ui", "xtask"]
 
 [profile.release]
 lto = "thin"

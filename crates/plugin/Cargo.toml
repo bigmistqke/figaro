@@ -11,6 +11,7 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 figaro-dsp = { path = "../dsp" }
+plugin-ui = { path = "../ui" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 serde = { version = "1", features = ["derive"] }

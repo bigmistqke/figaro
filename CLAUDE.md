@@ -18,7 +18,12 @@ which is not in git.
   `shifter.rs`; `Vocoder`, harmonic resynthesis in `resynth.rs`).
   `pitch.rs` is the YIN detector, `scale.rs` the note tracker,
   `dynamics.rs`/`tone.rs` the chain after it. Tests: `crates/dsp/tests/engine.rs`.
-- `crates/plugin`: the nih-plug wrapper (parameters → `Settings`).
+- `crates/plugin`: the nih-plug wrapper (parameters → `Settings`);
+  `editor.rs` lays out the window and draws what is Figaro's own (the
+  keyboard, the interval bar).
+- `crates/ui` (`plugin-ui`): the window's widgets, meant for other
+  plugins too: `Theme`, `Knob`, `Select`, `Stepper`, `value_field`,
+  buttons and switches, each with its own keys, and Tab's focus.
 - `crates/cli`: `figaro in.wav out.wav [--mode … --key … …]`, which renders
   a file through the engine; `--help` lists the flags. Its `examples/` are
   the analysis tools (below).

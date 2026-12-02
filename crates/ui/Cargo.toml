@@ -1,0 +1,10 @@
+[package]
+name = "plugin-ui"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Widgets for nih-plug plugin windows drawn with egui: knobs, menus, steppers and switches that the keyboard reaches with Tab, at a scale of the plugin's choosing"
+
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }

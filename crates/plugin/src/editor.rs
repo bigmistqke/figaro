@@ -466,18 +466,19 @@ fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
     by
 }
 
-/// A module's on/off dot (Limiter, Harmony): lit when on, a ring when off,
-/// and on hover a white outline around it, as buttons have.
+/// A module's on/off dot (Limiter, Harmony): lit when on, a ring when off.
+/// On hover the dot's own edge turns white, as buttons' outlines do.
 fn paint_dot(ui: &egui::Ui, dot: Pos2, on: bool, hovered: bool) {
     let p = ui.painter();
     if on {
         p.circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
         p.circle_filled(dot, DOT_R, theme::ACCENT);
+        if hovered {
+            p.circle_stroke(dot, DOT_R - 0.5, Stroke::new(1.0_f32, hover_color()));
+        }
     } else {
-        p.circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
-    }
-    if hovered {
-        p.circle_stroke(dot, 8.0, Stroke::new(1.0_f32, hover_color()));
+        let edge = if hovered { hover_color() } else { theme::DIM };
+        p.circle_stroke(dot, 4.5, Stroke::new(1.5_f32, edge));
     }
 }
 

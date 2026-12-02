@@ -20,6 +20,8 @@ What changed in each version, in plain words. The newest is on top.
   box.
 - The line marking your sung note on the interval bar stays visible when
   the steps on both sides of it are lit.
+- The Scale menu is wide enough for Major and Minor Pentatonic, whose
+  names ran into its arrow.
 
 ## 0.3.0
 

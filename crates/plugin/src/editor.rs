@@ -764,7 +764,8 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
     if let Some(i) = select(ui, key_box, NOTE_NAMES[key], &NOTE_NAMES, Some(key), "key-menu") {
         set_normalized(setter, &params.key, i as f32 / 11.0);
     }
-    let scale_box = boxed(key_box.right() + G, 156.0);
+    // as wide as the longest scale's name
+    let scale_box = boxed(key_box.right() + G, select_width(ui, &SCALE_NAMES));
     let scale = params.scale.value() as usize;
     if let Some(i) = select(ui, scale_box, SCALE_NAMES[scale], &SCALE_NAMES, Some(scale), "scale-menu") {
         if i == 7 {
@@ -807,6 +808,38 @@ fn select(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current:
 }
 
 /// [`select`], faded when `dim` (the Harmony bar while it's off).
+/// A menu box's text starts this far in; its ▾ takes this much at the
+/// right, with the gap before it.
+const SELECT_PAD_LEFT: f32 = 11.0;
+const SELECT_PAD_RIGHT: f32 = 30.0;
+
+/// The width of a menu box that fits the longest of `options`.
+fn select_width(ui: &egui::Ui, options: &[&str]) -> f32 {
+    let widest = options
+        .iter()
+        .map(|o| ui.fonts(|f| f.layout_no_wrap(o.to_string(), value_font(13.5), Color32::WHITE).size().x))
+        .fold(0.0, f32::max);
+    (SELECT_PAD_LEFT + widest + SELECT_PAD_RIGHT).ceil()
+}
+
+/// `text` cut to fit `width` in `font`, ending in "..." when cut (a name
+/// of your own, longer than any built in).
+fn fit(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> String {
+    let w = |t: &str| ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x);
+    if w(text) <= width {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let cut = format!("{}...", chars.iter().collect::<String>().trim_end());
+        if w(&cut) <= width {
+            return cut;
+        }
+    }
+    String::new()
+}
+
 fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current: Option<usize>, id: &str, dim: bool) -> Option<usize> {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -816,7 +849,9 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
     // on hover the text turns white, at full strength even when faded:
     // the menu still opens
     let text = if response.hovered() { Color32::WHITE } else { fade(theme::TEXT) };
-    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(13.5), text);
+    let shown = fit(ui, shown, value_font(13.5), rect.width() - SELECT_PAD_LEFT - SELECT_PAD_RIGHT);
+    let p = ui.painter();
+    p.text(Pos2::new(rect.left() + SELECT_PAD_LEFT, rect.center().y), Align2::LEFT_CENTER, shown, value_font(13.5), text);
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, fade(theme::DIM));
     if response.hovered() {
         hover_outline(ui, rect, 4);

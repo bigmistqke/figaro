@@ -1156,10 +1156,10 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
 /// sharing the width equally. The steps with a voice are lit; lit ones
 /// past Voices (not in `sounding`) are lit dimmer: chosen, but muted.
 fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, sounding: u16, fade: impl Fn(Color32) -> Color32) {
-    // the sung note's line: two screen pixels, with a pixel of the bar's
-    // dark either side, so it still shows between two lit steps
+    // the sung note's line: two screen pixels of the accent, with two of
+    // the bar's dark either side, so it still shows between two lit steps
     let px = 1.0 / pixels(ui);
-    let stem_w = 4.0 * px;
+    let stem_w = 6.0 * px;
     let steps = params.harmony_steps();
     let n = steps.len() / 2; // a side
     let cell = (rect.width() - stem_w) / steps.len() as f32;
@@ -1168,11 +1168,13 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
     let mut x = rect.left();
     // the hovered step's outline, drawn over the bar's border
     let mut hovered = None;
+    // the sung note's line, drawn over the steps: each step is put on
+    // whole pixels on its own, and the one after the line could otherwise
+    // cover a pixel of its edge
+    let mut stem = Rect::NOTHING;
     for (i, step) in steps.into_iter().enumerate() {
         if i == n {
-            let stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(stem_w, rect.height())));
-            ui.painter().rect_filled(stem, 0.0, fade(theme::FIELD));
-            ui.painter().rect_filled(stem.shrink2(Vec2::new(px, 0.0)), 0.0, fade(theme::ACCENT));
+            stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(stem_w, rect.height())));
             x += stem_w;
         }
         // each cell's edges on screen pixels, so outlines and dividers are
@@ -1232,6 +1234,8 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
         }
         x += cell;
     }
+    ui.painter().rect_filled(stem, 0.0, fade(theme::FIELD));
+    ui.painter().rect_filled(stem.shrink2(Vec2::new(2.0 * px, 0.0)), 0.0, fade(theme::ACCENT));
     ui.painter().rect_stroke(snap(ui, rect), 4.0, Stroke::new(hairline(ui), fade(theme::LINE)), StrokeKind::Inside);
     if let Some((r, corners)) = hovered {
         hover_outline(ui, r, corners);

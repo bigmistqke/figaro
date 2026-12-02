@@ -36,7 +36,7 @@ What changed in each version, in plain words. The newest is on top.
 - The line marking your sung note on the interval bar stays visible when
   the steps on both sides of it are lit.
 - The Scale menu is wide enough for Major and Minor Pentatonic, whose
-  names ran into its arrow.
+  names ran into its arrow, and the Key menu for a sharp key like F#.
 
 ## 0.3.0
 

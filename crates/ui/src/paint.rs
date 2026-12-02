@@ -112,6 +112,16 @@ pub fn fit(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> String {
     String::new()
 }
 
+/// The end of `text` that fits `width` in `font`: typed text, which
+/// keeps its last letters (and the caret after them) in view.
+pub fn fit_end(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() && text_size(ui, &chars.iter().collect::<String>(), font.clone()).x > width {
+        chars.remove(0);
+    }
+    chars.into_iter().collect()
+}
+
 /// The caret after typed text drawn in `text_rect`.
 pub fn caret(ui: &egui::Ui, text_rect: Rect) {
     let x = text_rect.right() + 1.5;

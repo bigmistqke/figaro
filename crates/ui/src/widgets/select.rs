@@ -3,7 +3,7 @@
 use crate::focus::{letters, typing, Stop};
 use crate::list::{as_typed, box_text, list_rows, toggle_list};
 use crate::look::{value_font, Theme};
-use crate::paint::{caret, fit, hover_outline, text_size, tip, triangle, Dir};
+use crate::paint::{caret, fit, fit_end, hover_outline, text_size, tip, triangle, Dir};
 use crate::popup::popup;
 use nih_plug_egui::egui::{self, Align2, Color32, CornerRadius, CursorIcon, Event, Pos2, Rect, Sense, Vec2};
 
@@ -129,6 +129,8 @@ impl<'a> Select<'a> {
         // on hover the text turns white, at full strength even when faded:
         // the menu still opens
         let color = if name_response.hovered() || typed { Color32::WHITE } else { fade(t.text) };
+        // a value too long is cut at its end; typed text keeps its end
+        let fit = |ui: &egui::Ui, text: &str, font, width| if typed { fit_end(ui, text, font, width) } else { fit(ui, text, font, width) };
         let at = if self.arrows {
             let text = fit(ui, &text, value_font(13.5), name.width() - 8.0);
             p.text(name.center(), Align2::CENTER_CENTER, text, value_font(13.5), color)

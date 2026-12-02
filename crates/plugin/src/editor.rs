@@ -424,7 +424,8 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
     let boxed = |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(w, H));
     let label = |ui: &egui::Ui, text: &str, x: f32, align: Align2| spaced(ui, text, label_font(11.0), THEME.accent, 1.6, Pos2::new(x, middle), align);
     let t = label(ui, "SCALE", o.x, Align2::LEFT_CENTER);
-    let key_box = boxed(t.right() + G, 54.0);
+    // as wide as the widest note's name (F#, C#)
+    let key_box = boxed(t.right() + G, Select::width_for(ui, &NOTE_NAMES));
     let key = params.key.value() as usize;
     // the Key menu finds notes as they're said: fs, gb
     if let Some(i) = Select::new("key-menu", &NOTE_NAMES, Some(key)).query(note_query).show(ui, key_box) {

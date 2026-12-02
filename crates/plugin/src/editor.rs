@@ -857,7 +857,10 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if sung || voice {
+        let label = if hit == Some(n) && midi == 0 {
+            // under the pointer: white, as other hovered text
+            Color32::WHITE
+        } else if sung || voice {
             mix(theme::ACCENT, Color32::WHITE, 0.25)
         } else if on {
             theme::ACCENT

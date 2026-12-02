@@ -408,7 +408,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     let mut delete = None;
     popup(ui.ctx(), list_id, preset, preset.width(), true, |ui| {
         for (i, p) in state.presets.iter().enumerate() {
-            let text = egui::RichText::new(&p.name).font(value_font(14.0));
+            let text = egui::RichText::new(&p.name).font(value_font(13.5));
             if ui.selectable_label(current == Some(i), text).clicked() {
                 pick = Some(i);
             }
@@ -783,7 +783,7 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
     // on hover the text turns white, at full strength even when faded:
     // the menu still opens
     let text = if response.hovered() { Color32::WHITE } else { fade(theme::TEXT) };
-    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), text);
+    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(13.5), text);
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, fade(theme::DIM));
     if response.hovered() {
         hover_outline(ui, rect, 4);
@@ -795,7 +795,7 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
     let mut picked = None;
     popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
         for (i, o) in options.iter().enumerate() {
-            if ui.selectable_label(current == Some(i), egui::RichText::new(*o).font(value_font(14.0))).clicked() {
+            if ui.selectable_label(current == Some(i), egui::RichText::new(*o).font(value_font(13.5))).clicked() {
                 picked = Some(i);
             }
         }

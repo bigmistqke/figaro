@@ -466,6 +466,21 @@ fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
     by
 }
 
+/// A module's on/off dot (Limiter, Harmony): lit when on, a ring when off,
+/// and on hover a white outline around it, as buttons have.
+fn paint_dot(ui: &egui::Ui, dot: Pos2, on: bool, hovered: bool) {
+    let p = ui.painter();
+    if on {
+        p.circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
+        p.circle_filled(dot, DOT_R, theme::ACCENT);
+    } else {
+        p.circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
+    }
+    if hovered {
+        p.circle_stroke(dot, 8.0, Stroke::new(1.0_f32, hover_color()));
+    }
+}
+
 /// A small boxed button, the header's style.
 fn button(ui: &mut egui::Ui, rect: Rect, text: &str, id: &str) -> egui::Response {
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -889,12 +904,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(tip(if on { "Harmony on" } else { "Harmony off" }));
-    if on {
-        ui.painter().circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
-        ui.painter().circle_filled(dot, DOT_R, theme::ACCENT);
-    } else {
-        ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
-    }
+    paint_dot(ui, dot, on, dot_response.hovered());
     if dot_response.clicked() {
         setter.begin_set_parameter(&params.harmony);
         setter.set_parameter(&params.harmony, !on);
@@ -1003,7 +1013,7 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     let r = 13.0;
     let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - 18.0), Vec2::new(92.0, 36.0));
     let id = ui.id().with(("small-knob", label));
-    turn(ui, rect, id, param, setter);
+    let hot = turn(ui, rect, id, param, setter);
     let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + 5.0, left_mid.y - 19.0), Vec2::new(60.0, 18.0));
     let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min);
 
@@ -1028,7 +1038,8 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
         let value = param.normalized_value_to_string(v, true);
         p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), fade(theme::TEXT));
     }
-    spaced(ui, &label.to_uppercase(), label_font(10.5), fade(theme::DIM), 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
+    let label_color = if hot { theme::TEXT } else { theme::DIM };
+    spaced(ui, &label.to_uppercase(), label_font(10.5), fade(label_color), 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
 }
 
 // ---- the strip of knobs ------------------------------------------------------------------------
@@ -1130,12 +1141,7 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(tip(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" }));
-    if on {
-        ui.painter().circle_filled(dot, 8.0, theme::ACCENT.gamma_multiply(0.18));
-        ui.painter().circle_filled(dot, DOT_R, theme::ACCENT);
-    } else {
-        ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5_f32, theme::DIM));
-    }
+    paint_dot(ui, dot, on, dot_response.hovered());
     if dot_response.clicked() {
         setter.begin_set_parameter(&params.limiter);
         setter.set_parameter(&params.limiter, !on);
@@ -1150,11 +1156,11 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
 fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
     let rect = Rect::from_min_size(Pos2::new(top_centre.x - KNOB_W / 2.0, top_centre.y), Vec2::new(KNOB_W, KNOB_H));
     let id = ui.id().with(("knob", label));
-    turn(ui, rect, id, param, setter);
+    let hot = turn(ui, rect, id, param, setter);
     // as wide as the knob itself, so the field never reaches a neighbour's value
     let value = Rect::from_center_size(Pos2::new(top_centre.x, top_centre.y + 56.0 + 6.0 + 8.0), Vec2::new(56.0, 18.0));
     let typing = type_value(ui, value, id, param, setter, egui::Align::Center);
-    paint_knob(ui, top_centre, param, label, dim, typing);
+    paint_knob(ui, top_centre, param, label, dim, typing, hot);
 }
 
 /// Click a knob's value to type one: Enter sets it, Escape or a click
@@ -1217,8 +1223,10 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
 
 /// A knob's handling over `rect`: dragged up and down, shift for fine
 /// steps, double-click for the default.
-fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter) {
+/// Returns whether the knob is under the pointer or being turned.
+fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter) -> bool {
     let response = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
+    let hot = response.hovered() || response.dragged();
 
     if response.double_clicked() {
         set_normalized(setter, param, param.default_normalized_value());
@@ -1241,9 +1249,11 @@ fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter
             ui.memory_mut(|m| m.data.remove::<f32>(id));
         }
     }
+    hot
 }
 
-fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool) {
+/// `hot`: under the pointer or being turned, when its label lights up.
+fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool, hot: bool) {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
     let size = 56.0;
@@ -1272,7 +1282,7 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
         ui,
         &label.to_uppercase(),
         label_font(10.5),
-        fade(theme::DIM),
+        fade(if hot { theme::TEXT } else { theme::DIM }),
         1.2,
         Pos2::new(top_centre.x, top_centre.y + size + 21.0),
         Align2::CENTER_TOP,

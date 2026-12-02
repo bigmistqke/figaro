@@ -1255,15 +1255,15 @@ fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter
     hot
 }
 
-/// A knob's value: a little below full brightness, full while the knob is
-/// under the pointer or being turned.
+/// A knob's value: a little below the text colour, full white while the
+/// knob is under the pointer or being turned.
 fn knob_value_color(hot: bool) -> Color32 {
-    if hot { theme::TEXT } else { mix(theme::TEXT, theme::DIM, 0.75) }
+    if hot { Color32::WHITE } else { mix(theme::TEXT, theme::DIM, 0.75) }
 }
 
 /// A knob's label: grey, lighter (but still below the value) when hot.
 fn knob_label_color(hot: bool) -> Color32 {
-    if hot { mix(theme::TEXT, theme::DIM, 0.5) } else { theme::DIM }
+    if hot { mix(theme::TEXT, theme::DIM, 0.8) } else { theme::DIM }
 }
 
 /// `hot`: under the pointer or being turned, when its value and label light up.

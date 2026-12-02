@@ -174,7 +174,32 @@ pub fn builtin() -> Vec<Preset> {
             "Natural",
             &[("mode", 0.0), ("retune", 60.0), ("amount", 0.75), ("natural", 0.6), ("humanize", 0.0), ("flex", 0.0), ("vibrato", 0.0)],
         ),
+        epic(),
     ]
+}
+
+/// Only the Harmony group: a choir around the lead, from the scale. An
+/// octave below, a 3rd and a 5th above and an octave above (four voices,
+/// the most there are), spread wide and loosened so they sound like
+/// several singers, as loud as the lead.
+fn epic() -> Preset {
+    const STEPS: [&str; 14] = [
+        "harm_down8", "harm_down7", "harm_down6", "harm_down5", "harm_down4", "harm_down3", "harm_down2", "harm_up2", "harm_up3",
+        "harm_up4", "harm_up5", "harm_up6", "harm_up7", "harm_up8",
+    ];
+    const ON: [&str; 4] = ["harm_down8", "harm_up3", "harm_up5", "harm_up8"];
+    let mut values = values(&[
+        ("harmony", 1.0),
+        ("harmony_source", 0.0),
+        ("harmony_latch", 0.0),
+        ("blend", 0.5),
+        ("width", 1.0),
+        ("voice_humanize", 0.6),
+    ]);
+    for id in STEPS {
+        values.insert(id.to_string(), if ON.contains(&id) { 1.0 } else { 0.0 });
+    }
+    Preset { name: "Epic".into(), values, builtin: true }
 }
 
 // ---- the user's presets --------------------------------------------------------------------------
@@ -277,6 +302,13 @@ mod tests {
     }
 
     #[test]
+    fn epic_sets_the_whole_harmony_group_and_nothing_else() {
+        let epic = builtin().into_iter().find(|p| p.name == "Epic").unwrap();
+        assert_eq!(epic.groups(), vec![Group::Harmony]);
+        assert_eq!(epic.values.len(), Group::Harmony.ids().len());
+    }
+
+    #[test]
     fn the_default_preset_is_the_default_sound() {
         let params = FigaroParams::default();
         let current = Preset::capture("now", &params, &[Group::Tuning, Group::Tone, Group::Dynamics, Group::Output]);
@@ -307,7 +339,7 @@ mod tests {
         // a user file with a built-in name doesn't shadow the built-in one
         save_user(&dir, &Preset { name: "punchy".into(), ..p.clone() }).unwrap();
         let names: Vec<String> = all(Some(&dir)).into_iter().map(|p| p.name).collect();
-        assert_eq!(names, vec!["Default", "Punchy", "Hard tune", "Natural", "My: ambient/1"]);
+        assert_eq!(names, vec!["Default", "Punchy", "Hard tune", "Natural", "Epic", "My: ambient/1"]);
         delete_user(&dir, "My: ambient/1").unwrap();
         delete_user(&dir, "punchy").unwrap();
         assert!(load_user(&dir).is_empty());

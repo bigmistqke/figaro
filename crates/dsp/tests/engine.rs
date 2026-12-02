@@ -490,23 +490,93 @@ fn a_harmony_voice_sings_on_its_step_of_the_scale() {
     }
 }
 
+/// Runs the engine as a host does: 512-sample blocks, with the settings
+/// handed over before every block, as the plugin does, and changed while
+/// it runs. `changes` are (from which second, settings), in order; the
+/// first applies from the start. Returns the left and right outputs.
+fn host(input: &[f32], changes: &[(f32, Settings)]) -> (Vec<f32>, Vec<f32>) {
+    let mut engine = Engine::new(SR);
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    for (b, block) in input.chunks(512).enumerate() {
+        let t = (b * 512) as f32 / SR;
+        let settings = changes.iter().rev().find(|(from, _)| *from <= t).expect("settings from the start").1;
+        engine.set_settings(settings);
+        for &x in block {
+            let (a, c) = engine.process_stereo(x);
+            l.push(a);
+            r.push(c);
+        }
+    }
+    (l, r)
+}
+
+/// The median pitch (MIDI) of `out` from `from` to `to` seconds.
+fn pitch_between(out: &[f32], from: f32, to: f32) -> f32 {
+    median(track(&out[(from * SR) as usize..(to * SR) as usize]).into_iter().flatten().collect())
+}
+
+/// A3 sung, C major; harmony voices a 3rd above (C4, 60), alone.
+fn third_above(mode: figaro_dsp::Mode) -> Settings {
+    let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 8, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
+    Settings { mode, harmony, ..dry_settings() }
+}
+
+const MODES: [figaro_dsp::Mode; 2] = [figaro_dsp::Mode::Grain, figaro_dsp::Mode::Vocoder];
+
 #[test]
 fn harmony_switched_on_while_singing_has_its_voice() {
-    // As in a host: the engine runs a second with harmony off, then it is
-    // switched on. The voice (a 3rd above A3, alone) must sing C4 from then.
-    let input = synth((SR * 2.5) as usize, |_| 220.0);
-    for mode in [figaro_dsp::Mode::Grain, figaro_dsp::Mode::Vocoder] {
+    // In a host Harmony is switched on while the engine runs, and off and
+    // on again.
+    let input = synth((SR * 4.0) as usize, |_| 220.0);
+    for mode in MODES {
+        let on = third_above(mode);
+        let off = Settings { harmony: figaro_dsp::Harmony { on: false, ..on.harmony }, ..on };
+        let (l, _) = host(&input, &[(0.0, off), (1.0, on), (2.0, off), (2.5, on)]);
+        for (from, to) in [(1.4, 2.0), (2.9, 4.0)] {
+            let m = pitch_between(&l, from, to);
+            assert!((m - 60.0).abs() < 0.1, "{mode:?}: from {from} s the voice sings {m}, not C4 (60)");
+        }
+    }
+}
+
+#[test]
+fn harmony_voices_sing_after_the_mode_is_switched() {
+    let input = synth((SR * 3.0) as usize, |_| 220.0);
+    for (a, b) in [(MODES[0], MODES[1]), (MODES[1], MODES[0])] {
+        let (l, _) = host(&input, &[(0.0, third_above(a)), (1.5, third_above(b))]);
+        let m = pitch_between(&l, 1.9, 3.0);
+        assert!((m - 60.0).abs() < 0.1, "{a:?} to {b:?}: the voice sings {m}, not C4 (60)");
+    }
+}
+
+#[test]
+fn harmony_voices_sing_after_the_lookahead_changes() {
+    let input = synth((SR * 3.0) as usize, |_| 220.0);
+    for mode in MODES {
         let mut engine = Engine::new(SR);
-        let off = Settings { mode, ..dry_settings() };
-        engine.set_settings(off);
-        let (before, after) = input.split_at(SR as usize);
-        before.iter().for_each(|&x| drop(engine.process_stereo(x)));
-        let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 8, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
-        engine.set_settings(Settings { harmony, ..off });
-        let l: Vec<f32> = after.iter().map(|&x| engine.process_stereo(x).0).collect();
-        let skip = engine.latency() + (SR * 0.3) as usize;
-        let m = median(track(&l[skip..]).into_iter().flatten().collect());
+        engine.set_settings(third_above(mode));
+        let mut l = Vec::new();
+        for (b, block) in input.chunks(512).enumerate() {
+            if b * 512 >= (SR * 1.5) as usize {
+                engine.set_lookahead_ms(5.0);
+            }
+            engine.set_settings(third_above(mode));
+            l.extend(block.iter().map(|&x| engine.process_stereo(x).0));
+        }
+        let m = pitch_between(&l, 1.9, 3.0);
         assert!((m - 60.0).abs() < 0.1, "{mode:?}: the voice sings {m}, not C4 (60)");
+    }
+}
+
+#[test]
+fn harmony_voices_sing_again_after_a_pause() {
+    // A pause long enough for the engine to sleep, then the note again.
+    let note = synth((SR * 1.0) as usize, |_| 220.0);
+    let input: Vec<f32> = note.iter().copied().chain(std::iter::repeat(0.0).take((SR * 0.5) as usize)).chain(note.iter().copied()).collect();
+    for mode in MODES {
+        let (l, _) = host(&input, &[(0.0, third_above(mode))]);
+        let m = pitch_between(&l, 1.9, 2.5);
+        assert!((m - 60.0).abs() < 0.1, "{mode:?}: after the pause the voice sings {m}, not C4 (60)");
     }
 }
 

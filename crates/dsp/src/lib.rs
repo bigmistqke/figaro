@@ -362,6 +362,11 @@ impl Engine {
 
     fn reset_harmony(&mut self) {
         self.voices.reset();
+        // The voices' pitches are stamped with this engine's time, which
+        // runs on when only the harmony starts afresh.
+        for resynth in &mut self.voices.resynths {
+            resynth.reset_at(self.samples);
+        }
         self.compressor_r.reset();
         self.expander_r.reset();
         self.shelf_r.reset();

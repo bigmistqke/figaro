@@ -491,6 +491,26 @@ fn a_harmony_voice_sings_on_its_step_of_the_scale() {
 }
 
 #[test]
+fn harmony_switched_on_while_singing_has_its_voice() {
+    // As in a host: the engine runs a second with harmony off, then it is
+    // switched on. The voice (a 3rd above A3, alone) must sing C4 from then.
+    let input = synth((SR * 2.5) as usize, |_| 220.0);
+    for mode in [figaro_dsp::Mode::Grain, figaro_dsp::Mode::Vocoder] {
+        let mut engine = Engine::new(SR);
+        let off = Settings { mode, ..dry_settings() };
+        engine.set_settings(off);
+        let (before, after) = input.split_at(SR as usize);
+        before.iter().for_each(|&x| drop(engine.process_stereo(x)));
+        let harmony = figaro_dsp::Harmony { on: true, steps: 1 << 8, blend: 1.0, width: 0.0, humanize: 0.0, midi: 0 };
+        engine.set_settings(Settings { harmony, ..off });
+        let l: Vec<f32> = after.iter().map(|&x| engine.process_stereo(x).0).collect();
+        let skip = engine.latency() + (SR * 0.3) as usize;
+        let m = median(track(&l[skip..]).into_iter().flatten().collect());
+        assert!((m - 60.0).abs() < 0.1, "{mode:?}: the voice sings {m}, not C4 (60)");
+    }
+}
+
+#[test]
 fn harmony_voices_from_midi_sing_the_held_notes() {
     // A3 sung; MIDI holds E4 (64), the only voice, alone.
     let input = synth((SR * 1.5) as usize, |_| 220.0);

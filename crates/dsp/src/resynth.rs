@@ -216,8 +216,15 @@ impl Resynth {
     }
 
     pub fn reset(&mut self) {
+        self.reset_at(0);
+    }
+
+    /// Start afresh at input time `n`: pitches pushed from then on are
+    /// stamped with the caller's clock, so a resynth reset while that clock
+    /// runs on must take its time up from there, or it finds none of them.
+    pub fn reset_at(&mut self, n: i64) {
         self.input.fill(0.0);
-        self.n = 0;
+        self.n = n;
         self.frame_pos = 0;
         self.history.fill(PitchPoint::default());
         self.history_pos = 0;

@@ -994,11 +994,13 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let [tuning, _, _, _, output, limit] = columns(o.x);
 
-    // its dot and HARMONY, a switch as the modules' titles are
-    let t = switch_title(ui, "Harmony", o.x, mid, Align2::LEFT_CENTER, &params.harmony, setter, "Harmony on", "Harmony off");
+    // its dot and HARMONY, a switch as the modules' titles are; the bar's
+    // parts all 2·G apart as seen (from the dot's edge, not its glow):
+    // dot, title, menu, interval bar
+    let t = switch_title(ui, "Harmony", o.x, mid, Align2::LEFT_CENTER, DOT_R + 2.0 * G, &params.harmony, setter, "Harmony on", "Harmony off");
 
-    // the menu, G after the title, to Tuning's right padding
-    let source = Rect::from_min_max(Pos2::new(t.right() + G, top), Pos2::new(tuning.right - G, top + H));
+    // the menu, 2·G after the title, to Tuning's right padding
+    let source = Rect::from_min_max(Pos2::new(t.right() + 2.0 * G, top), Pos2::new(tuning.right - G, top + H));
     let from_midi = params.harmony_source.value() == crate::HarmonySourceParam::Midi;
     const SOURCES: [&str; 2] = ["Scale", "MIDI"];
     if let Some(i) = select_faded(ui, source, SOURCES[from_midi as usize], &SOURCES, Some(from_midi as usize), "harmony-source", dim) {
@@ -1210,20 +1212,20 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
 
     // Vibrato: an added vibrato (its dot, Rate, Depth, Onset) and how much
     // of the singer's own is kept
-    switch_title(ui, "Vibrato", vibrato.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, &params.vibrato_on, setter, "Vibrato on: added on top of the tuned pitch", "Vibrato off");
+    switch_title(ui, "Vibrato", vibrato.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, &params.vibrato_on, setter, "Vibrato on: added on top of the tuned pitch", "Vibrato off");
     let off = !params.vibrato_on.value();
     knob(ui, at(vibrato, 0, row1), &params.vibrato_rate, "Rate", setter, off);
     knob(ui, at(vibrato, 1, row1), &params.vibrato_depth, "Depth", setter, off);
     knob(ui, at(vibrato, 0, row2), &params.vibrato_onset, "Onset", setter, off);
     knob(ui, at(vibrato, 1, row2), &params.vibrato, "Keep", setter, false);
 
-    switch_title(ui, "Tone", tone.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, &params.tone, setter, "Tone on", "Tone off: gate, smoothing and diction bypassed");
+    switch_title(ui, "Tone", tone.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, &params.tone, setter, "Tone on", "Tone off: gate, smoothing and diction bypassed");
     let off = !params.tone.value();
     knob(ui, at(tone, 0, row1), &params.gate, "Gate", setter, off);
     knob(ui, at(tone, 1, row1), &params.smooth, "Smooth", setter, off);
     knob(ui, at(tone, 0, row2), &params.consonants, "Diction", setter, off);
 
-    switch_title(ui, "Dynamics", dynamics.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
+    switch_title(ui, "Dynamics", dynamics.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
     let off = !params.dynamics.value();
     knob(ui, at(dynamics, 0, row1), &params.comp_threshold, "Thresh", setter, off);
     knob(ui, at(dynamics, 1, row1), &params.comp_ratio, "Ratio", setter, off);
@@ -1234,14 +1236,15 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     knob(ui, at(output, 0, row1), &params.mix, "Mix", setter, false);
     knob(ui, at(output, 0, row2), &params.output_gain, "Gain", setter, false);
 
-    switch_title(ui, "Limit", limit.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, &params.limiter, setter, "Limit on: peaks never pass the ceiling", "Limit off");
+    switch_title(ui, "Limit", limit.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, &params.limiter, setter, "Limit on: peaks never pass the ceiling", "Limit off");
     let on = params.limiter.value();
     knob(ui, at(limit, 0, row1), &params.ceiling, "Ceiling", setter, !on);
 }
 
 /// A module's title with its on/off dot in front: the dot G from `left`
 /// (a column's left edge, measured from the dot's glow), the title G after
-/// it, placed at `y` by `align` as other titles are. Clicking either
+/// it (`gap` from the dot's centre), placed at `y` by `align` as other
+/// titles are. Clicking either
 /// switches the module; on hover the dot and the title light up. Returns
 /// the title's rect.
 fn switch_title(
@@ -1250,6 +1253,7 @@ fn switch_title(
     left: f32,
     y: f32,
     align: Align2,
+    gap: f32,
     param: &BoolParam,
     setter: &ParamSetter,
     on_hint: &str,
@@ -1263,7 +1267,7 @@ fn switch_title(
         job.append(&text, 0.0, TextFormat { font_id: label_font(11.0), extra_letter_spacing: 1.6, ..Default::default() });
         ui.fonts(|f| f.layout_job(job)).size()
     };
-    let title = align.anchor_size(Pos2::new(dot_x + grid::GLOW + G, y), size);
+    let title = align.anchor_size(Pos2::new(dot_x + gap, y), size);
     let dot = Pos2::new(dot_x, title.center().y);
     let area = Rect::from_min_max(Pos2::new(dot.x - grid::GLOW, dot.y - grid::GLOW), Pos2::new(title.right(), dot.y + grid::GLOW));
     let response = ui

@@ -541,6 +541,25 @@ impl Figaro {
     }
 }
 
+/// nih-plug's standalone hands a stereo input over wrongly: the device's
+/// interleaved samples (L R L R …) are poured into the first channel and
+/// then the second, so each channel holds both sides' samples one after
+/// another and the voice plays at half speed, an octave down. Put them
+/// back: read in that order, the two channels are the interleaved input.
+/// The whole period comes in one call (Figaro has no sample-accurate
+/// automation to split it), so the order holds within a buffer.
+#[cfg(feature = "standalone")]
+fn undo_standalone_input_order(buffer: &mut Buffer) {
+    let channels = buffer.as_slice();
+    if let [left, right] = channels {
+        let interleaved: Vec<f32> = left.iter().chain(right.iter()).copied().collect();
+        for (i, pair) in interleaved.chunks_exact(2).enumerate() {
+            left[i] = pair[0];
+            right[i] = pair[1];
+        }
+    }
+}
+
 impl Plugin for Figaro {
     const NAME: &'static str = "Figaro";
     const VENDOR: &'static str = "bigmistqke";
@@ -624,6 +643,9 @@ impl Plugin for Figaro {
 
         let settings = self.settings(lead_midi, voice_midi);
         self.engine.set_settings(settings);
+
+        #[cfg(feature = "standalone")]
+        undo_standalone_input_order(buffer);
 
         // Vocals are mono: sum the input and process once. The output is the
         // same on every channel, unless harmony spreads voices left and right.

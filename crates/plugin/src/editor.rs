@@ -1052,10 +1052,10 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         small_knob(ui, Pos2::new(left, mid), param, label, setter, dim);
     }
 
-    // G after the menu to G inside Tone's right edge, across Vibrato and
-    // Tone: the interval bar (from the scale) or Latch (from MIDI)
+    // G after the menu to Tone's right edge, the line between Tone and
+    // Dynamics above: the interval bar (from the scale) or Latch (from MIDI)
     let from = source.right() + G;
-    let to = tone.right - G;
+    let to = tone.right;
 
     // how many voices may sing: G after the interval bar to G before
     // Human's arc as seen (its stroke reaches half its width past the arc)

@@ -1044,7 +1044,8 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
         (0..=24).map(|i| from + (to - from) * i as f32 / 24.0).map(|a| c + Vec2::angled(a) * r).collect()
     };
     let p = ui.painter();
-    p.add(Shape::line(arc(start, start + span), Stroke::new(3.0_f32, fade(theme::LINE))));
+    let track = if hot { knob_track_color(true) } else { fade(knob_track_color(false)) };
+    p.add(Shape::line(arc(start, start + span), Stroke::new(3.0_f32, track)));
     if v > 0.001 {
         p.add(Shape::line(arc(start, start + span * v), Stroke::new(3.0_f32, fade(theme::ACCENT))));
     }
@@ -1279,6 +1280,11 @@ fn knob_value_color(hot: bool) -> Color32 {
     if hot { Color32::WHITE } else { mix(theme::TEXT, theme::DIM, 0.75) }
 }
 
+/// A knob's grey track: lighter when hot, a step below the hot label.
+fn knob_track_color(hot: bool) -> Color32 {
+    if hot { mix(knob_label_color(true), theme::LINE, 0.6) } else { theme::LINE }
+}
+
 /// A knob's label: grey, lighter (but still below the value) when hot.
 fn knob_label_color(hot: bool) -> Color32 {
     if hot { mix(theme::TEXT, theme::DIM, 0.8) } else { theme::DIM }
@@ -1298,7 +1304,8 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
         (0..=steps).map(|i| from + (to - from) * i as f32 / steps as f32).map(|a| c + Vec2::angled(a) * r).collect()
     };
     let p = ui.painter();
-    p.add(Shape::line(arc(start, start + span), Stroke::new(4.0_f32, fade(theme::LINE))));
+    let track = if hot { knob_track_color(true) } else { fade(knob_track_color(false)) };
+    p.add(Shape::line(arc(start, start + span), Stroke::new(4.0_f32, track)));
     if v > 0.001 {
         p.add(Shape::line(arc(start, start + span * v), Stroke::new(4.0_f32, fade(theme::ACCENT))));
     }

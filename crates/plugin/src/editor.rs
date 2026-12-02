@@ -530,24 +530,32 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
 /// Width of the controls in the ··· menu, which line up in one column.
 const MENU_CONTROL_W: f32 = 168.0;
 
-/// ◀ value ▶ in a box; returns -1 or 1 when an arrow is clicked, else 0.
+/// ◀ value ▶ in a box, in a menu's column; returns -1 or 1 when an arrow
+/// is clicked, else 0.
 fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, theme::FIELD);
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, value_font(12.5), theme::TEXT);
+    stepper_at(ui, rect, text, value_font(12.5), id, hint, |c| c)
+}
+
+/// ◀ value ▶ in `rect`, the arrows at most 26 wide (a third of a narrow
+/// box), dimmed by `fade`; returns -1 or 1 when an arrow is clicked, else 0.
+fn stepper_at(ui: &mut egui::Ui, rect: Rect, text: &str, font: FontId, id: &str, hint: &str, fade: impl Fn(Color32) -> Color32) -> f32 {
+    ui.painter().rect_filled(rect, 4.0, fade(theme::FIELD));
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, fade(theme::TEXT));
+    let arrow_w = (rect.width() / 3.0).min(26.0);
     let mut by = 0.0;
     for (dir, step) in [(Dir::Left, -1.0), (Dir::Right, 1.0)] {
         let r = if step < 0.0 {
-            Rect::from_min_size(rect.min, Vec2::new(26.0, rect.height()))
+            Rect::from_min_size(rect.min, Vec2::new(arrow_w, rect.height()))
         } else {
-            Rect::from_min_size(Pos2::new(rect.right() - 26.0, rect.top()), Vec2::new(26.0, rect.height()))
+            Rect::from_min_size(Pos2::new(rect.right() - arrow_w, rect.top()), Vec2::new(arrow_w, rect.height()))
         };
         let response = ui
             .interact(r, ui.id().with((id, dir as u8)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(tip(hint));
-        triangle(ui, r.center(), 4.0, dir, theme::DIM);
+        triangle(ui, r.center(), 4.0, dir, if response.hovered() { Color32::WHITE } else { fade(theme::DIM) });
         if response.hovered() {
             let corners = if step < 0.0 {
                 egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }
@@ -1002,8 +1010,9 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
 // ---- the harmony bar ------------------------------------------------------------------------------
 
 /// The Harmony bar along the bottom: its title and on/off dot, Scale |
-/// MIDI, the steps of the scale that have a voice (from the scale), and
-/// Blend, Width and Humanize. Dimmed while off, like the Ceiling knob.
+/// MIDI, the steps of the scale that have a voice (from the scale) across
+/// Vibrato and Tone, how many voices may sing under Dynamics' first knobs,
+/// and Human, Blend and Width. Dimmed while off, like the Ceiling knob.
 fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
     let line = o.y + grid::BAR_LINE;
     ui.painter().line_segment([Pos2::new(o.x, line), Pos2::new(o.x + WIDTH, line)], Stroke::new(1.0_f32, theme::LINE));
@@ -1012,7 +1021,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let on = params.harmony.value();
     let dim = !on;
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
-    let [tuning, _, _, _, output, limit] = columns(o.x);
+    let [tuning, _, tone, _, output, limit] = columns(o.x);
 
     // its dot and HARMONY, a switch as the modules' titles are; the bar's
     // parts all 2·G apart as seen (from the dot's edge, not its glow):
@@ -1032,16 +1041,36 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let cell_w = limit.width();
     let cells = [output.left - cell_w, output.left, limit.left];
     let knobs: [(&FloatParam, &str); 3] = [(&params.voice_humanize, "Human"), (&params.blend, "Blend"), (&params.width, "Width")];
-    for ((param, label), cell) in knobs.into_iter().zip(cells) {
+    let mut human_left = 0.0;
+    for (i, ((param, label), cell)) in knobs.into_iter().zip(cells).enumerate() {
         let value = param.normalized_value_to_string(param.unmodulated_normalized_value(), true);
         let w = small_knob_width(ui, label, &value);
-        small_knob(ui, Pos2::new(cell + cell_w / 2.0 - w / 2.0, mid), param, label, setter, dim);
+        let left = cell + cell_w / 2.0 - w / 2.0;
+        if i == 0 {
+            human_left = left;
+        }
+        small_knob(ui, Pos2::new(left, mid), param, label, setter, dim);
     }
 
-    // between the menu and Human's cell, 2·G from each: the interval bar
-    // (from the scale) or Latch (from MIDI)
-    let from = tuning.right + G;
-    let to = cells[0] - G;
+    // G after the menu to G inside Tone's right edge, across Vibrato and
+    // Tone: the interval bar (from the scale) or Latch (from MIDI)
+    let from = source.right() + G;
+    let to = tone.right - G;
+
+    // how many voices may sing: G after the interval bar to G before
+    // Human's arc as seen (its stroke reaches half its width past the arc)
+    let arc_edge = human_left - SMALL_ARC_STROKE / 2.0;
+    let voices_box = Rect::from_min_max(Pos2::new(to + G, top), Pos2::new(arc_edge - G, top + H));
+    let n = params.harmony_voices.value();
+    let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet.";
+    let by = stepper_at(ui, voices_box, &n.to_string(), value_font(13.5), "harmony-voices", hint, fade);
+    if by != 0.0 {
+        let p = &params.harmony_voices;
+        setter.begin_set_parameter(p);
+        setter.set_parameter(p, (n + by as i32).clamp(1, figaro_dsp::harmony::MAX_VOICES as i32));
+        setter.end_set_parameter(p);
+    }
+
     if from_midi {
         let latch = Rect::from_min_size(Pos2::new(from, top), Vec2::new(grid::K - 2.0 * GT, H));
         let lit = params.harmony_latch.value();
@@ -1062,14 +1091,17 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             setter.end_set_parameter(&params.harmony_latch);
         }
     } else {
-        interval_bar(ui, Rect::from_min_max(Pos2::new(from, top), Pos2::new(to, top + H)), params, setter, fade);
+        // the steps that sing; when the order can't be read this frame, as lit
+        let sounding = params.sounding_steps().unwrap_or_else(|| params.lit_steps());
+        interval_bar(ui, Rect::from_min_max(Pos2::new(from, top), Pos2::new(to, top + H)), params, setter, sounding, fade);
     }
 }
 
 /// The steps that can have a voice, as one bar: an octave, 7th … 2nd below,
 /// a thin line for the sung note, then a 2nd … octave above, the steps
-/// sharing the width equally. The steps with a voice are lit.
-fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, fade: impl Fn(Color32) -> Color32) {
+/// sharing the width equally. The steps with a voice are lit; lit ones
+/// past Voices (not in `sounding`) are lit dimmer: chosen, but muted.
+fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, sounding: u16, fade: impl Fn(Color32) -> Color32) {
     // the sung note's line: two screen pixels, in design units
     let stem_w = 2.0 / pixels(ui);
     let steps = params.harmony_steps();
@@ -1090,6 +1122,7 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
         // as sharp on both sides
         let r = snap(ui, Rect::from_min_max(Pos2::new(x, rect.top()), Pos2::new(x + cell, rect.bottom())));
         let lit = step.value();
+        let muted = lit && sounding & (1 << i) == 0;
         let below = i < n;
         let interval = if below { n - i } else { i - n + 1 } + 1; // 8 … 2 | 2 … 8
         let hint = match (interval, below) {
@@ -1098,6 +1131,7 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             (k, true) => format!("A {} below", ordinal(k)),
             (k, false) => format!("A {} above", ordinal(k)),
         };
+        let hint = if muted { format!("{hint}: muted. More steps are lit than Voices lets sing, and this one was lit longest ago.") } else { hint };
         let response = ui
             .interact(r, ui.id().with(("step", i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
@@ -1111,7 +1145,9 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             se: if last { 4 } else { 0 },
         };
         let painter = ui.painter();
-        if lit || response.hovered() {
+        if muted && !response.hovered() {
+            painter.rect_filled(r, corners, fade(muted_fill()));
+        } else if lit || response.hovered() {
             painter.rect_filled(r, corners, lit_fill(lit, response.hovered(), &fade));
         }
         if i != 0 && i != n {
@@ -1119,7 +1155,15 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             let line = Rect::from_min_max(Pos2::new(r.left(), r.top()), Pos2::new(r.left() + w, r.bottom()));
             painter.rect_filled(line, 0.0, fade(theme::LINE));
         }
-        let color = if lit { fade(theme::BG) } else if response.hovered() { Color32::WHITE } else { fade(theme::DIM) };
+        let color = if muted && !response.hovered() {
+            fade(theme::TEXT)
+        } else if lit {
+            fade(theme::BG)
+        } else if response.hovered() {
+            Color32::WHITE
+        } else {
+            fade(theme::DIM)
+        };
         painter.text(r.center(), Align2::CENTER_CENTER, interval.to_string(), value_font(12.5), color);
         if response.hovered() && !lit {
             hovered = Some((r, corners));
@@ -1135,6 +1179,12 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
     if let Some((r, corners)) = hovered {
         hover_outline(ui, r, corners);
     }
+}
+
+/// A lit harmony step that is muted (past Voices): the accent, toned down
+/// toward the bar's field.
+fn muted_fill() -> Color32 {
+    mix(theme::ACCENT, theme::FIELD, 0.4)
 }
 
 fn ordinal(n: usize) -> &'static str {
@@ -1159,8 +1209,9 @@ fn small_knob_width(ui: &egui::Ui, label: &str, value: &str) -> f32 {
     SMALL_ARC + GT + label_w.max(value_w)
 }
 
-/// A small knob's arc, across.
+/// A small knob's arc, across, and its stroke's width.
 const SMALL_ARC: f32 = 22.0;
+const SMALL_ARC_STROKE: f32 = 3.0;
 
 /// A small knob for the bar: its arc at `left_mid`, its value and label
 /// beside it. Handled like the big knobs.
@@ -1181,9 +1232,9 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
         (0..=24).map(|i| from + (to - from) * i as f32 / 24.0).map(|a| c + Vec2::angled(a) * r).collect()
     };
     let p = ui.painter();
-    p.add(Shape::line(arc(start, start + span), Stroke::new(3.0_f32, fade(theme::LINE))));
+    p.add(Shape::line(arc(start, start + span), Stroke::new(SMALL_ARC_STROKE, fade(theme::LINE))));
     if v > 0.001 {
-        p.add(Shape::line(arc(start, start + span * v), Stroke::new(3.0_f32, fade(theme::ACCENT))));
+        p.add(Shape::line(arc(start, start + span * v), Stroke::new(SMALL_ARC_STROKE, fade(theme::ACCENT))));
     }
     p.circle_filled(c, r - 6.0, fade(theme::KNOB_FACE));
     let a = start + span * v;

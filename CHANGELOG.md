@@ -4,6 +4,19 @@ What changed in each version, in plain words. The newest is on top.
 
 ## Unreleased
 
+### New
+
+- **Choose how many harmony voices sing**, from 1 to 8, in the box next
+  to the steps (it was always up to four). It works for Scale and MIDI.
+  Light more steps, or hold more notes, than it allows, and the ones you
+  took up longest ago go quiet. Their steps stay lit, in a dimmer blue,
+  so you can see they're chosen but muted.
+
+### Changed
+
+- The interval bar is a little narrower, to make room for the Voices
+  box.
+
 ## 0.3.0
 
 ### New

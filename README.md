@@ -58,12 +58,14 @@ memory, so restart the DAW to hear a new version.
   Live, set a MIDI track's *MIDI To* to the vocal track and choose Figaro.
 - **Harmony** (the bar along the bottom, switched by its title). With
   *Scale*, click the steps that get a voice: a 2nd up to an octave, below
-  or above the sung note, following the scale. With *MIDI*, every
-  note held sings a voice (routed as for MIDI above), and the lead keeps
-  to the scale; the voices stop when you let go, unless *Latch* is on,
-  which keeps the last chord until the next. *Blend* sets the lead
-  against the voices, *Width* spreads them left and right, *Human* makes
-  them sound like several singers. Up to four voices.
+  or above the sung note, following the scale. With *MIDI*, the notes
+  held sing (routed as for MIDI above), and the lead keeps to the scale;
+  the voices stop when you let go, unless *Latch* is on, which keeps the
+  last chord until the next. The box beside the steps sets how many
+  voices sing at once (1 to 8, 4 to start): light more steps, or hold
+  more notes, and the ones taken up longest ago go quiet, their steps lit
+  dimmer. *Blend* sets the lead against the voices, *Width* spreads them
+  left and right, *Human* makes them sound like several singers.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %
   is a hard snap); *Retune* how fast; *Natural*, *Humanize* and *Flex* let
   more of the singer's own movement through.

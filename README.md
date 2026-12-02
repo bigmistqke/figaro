@@ -56,7 +56,7 @@ memory, so restart the DAW to hear a new version.
   instead of the scale, at exactly the pitch played (octave included); the
   keyboard shows them. Let go and it goes back to the scale. In Ableton
   Live, set a MIDI track's *MIDI To* to the vocal track and choose Figaro.
-- **Harmony** (the bar along the bottom, switched with its dot). With
+- **Harmony** (the bar along the bottom, switched by its title). With
   *Scale*, click the steps that get a voice: a 2nd up to an octave, below
   or above the sung note, following the scale. With *MIDI*, every
   note held sings a voice (routed as for MIDI above), and the lead keeps
@@ -72,7 +72,8 @@ memory, so restart the DAW to hear a new version.
   starts). *Keep* is how much of the singer's own vibrato survives.
 - **Tone, Dynamics, Output, Limit** shape the sound after the tuning
   (*Diction* is the level of consonants and breaths). Vibrato, Tone,
-  Dynamics and Limit each have a dot that switches them off.
+  Dynamics and Limit each have a dot before their title: click
+  either to switch the module on or off.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default. Click a knob's value to type one, and Enter to set it.
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;

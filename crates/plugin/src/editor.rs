@@ -1601,10 +1601,21 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
                 .interact(rect, id.with("value"), Sense::click())
                 .on_hover_cursor(CursorIcon::Text)
                 .on_hover_text(tip("Click to type a value"));
+            let by_key = start.is_some() && !response.clicked();
             let start = if response.clicked() { Some(String::new()) } else { start };
             let Some(start) = start else {
                 return false;
             };
+            if by_key {
+                // The field has the keys from this frame on: the key that
+                // started it (a digit, now in `start`, or Enter) mustn't
+                // also reach it, or the digit is typed twice.
+                ui.input_mut(|i| {
+                    i.events.retain(|e| {
+                        !matches!(e, egui::Event::Text(_) | egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, .. })
+                    })
+                });
+            }
             ui.memory_mut(|m| m.request_focus(edit_id));
             let mut state = egui::text_edit::TextEditState::default();
             let text = if start.is_empty() {
@@ -1622,49 +1633,42 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
             text
         }
     };
-    // The number in a field as wide as it, the unit after it, and the
-    // pair placed as the value is (centred under a big knob), so the
-    // unit stays where it was.
+    // The number, then the unit after it, the pair placed as the value is
+    // (centred under a big knob), so the unit stays where it was. The
+    // field is laid out first, with this frame's keys in it, and the unit
+    // drawn where its text ends.
     let font = value_font(13.0);
-    let width = |t: &str| ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), theme::TEXT).size().x);
     let unit = param.unit();
-    const MARGIN: f32 = 4.0;
-    // room for the caret after the last character
-    let field_w = width(&text) + 2.0 * MARGIN + 2.0;
-    let total = field_w + width(unit);
-    let left = match align {
-        egui::Align::Center => rect.center().x - total / 2.0,
-        _ => rect.left(),
+    let unit_w = ui.fonts(|f| f.layout_no_wrap(unit.to_string(), font.clone(), theme::TEXT).size().x);
+    // centred text, the field moved left by half the unit: text and unit
+    // together are then centred on the value's place
+    let field = match align {
+        egui::Align::Center => rect.translate(Vec2::new(-unit_w / 2.0, 0.0)),
+        _ => rect,
     };
-    let field = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(field_w, rect.height()));
-    ui.painter().rect_filled(rect.union(field.union(Rect::from_min_size(field.right_top(), Vec2::new(width(unit), rect.height())))), 2.0, ui.visuals().extreme_bg_color);
-    // after the number as when it's shown: a unit with a space before it
-    // (" ms") keeps the caret in that space, one without ("%") goes after
-    // the caret
-    let unit_x = if unit.starts_with(' ') { field.right() - MARGIN - 2.0 } else { field.right() - MARGIN + 1.0 };
-    ui.painter().text(Pos2::new(unit_x, rect.center().y), Align2::LEFT_CENTER, unit, font.clone(), theme::DIM);
-    let before = text.clone();
+    ui.painter().rect_filled(rect.union(field), 2.0, ui.visuals().extreme_bg_color);
     // the selection a deeper blue, under the light text, so it stays
     // readable (the menus' solid accent would wash the text out)
-    let response = ui
-        .scope(|ui| {
+    let output = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
             ui.visuals_mut().selection.bg_fill = mix(theme::ACCENT, theme::FIELD, 0.4);
-            ui.put(
-                field,
-                egui::TextEdit::singleline(&mut text)
-                    .id(edit_id)
-                    .font(font.clone())
-                    .text_color(theme::TEXT)
-                    .frame(false)
-                    .desired_width(field_w - 2.0 * MARGIN)
-                    .margin(egui::Margin::symmetric(MARGIN as i8, 1)),
-            )
+            egui::TextEdit::singleline(&mut text)
+                .id(edit_id)
+                .font(font.clone())
+                .text_color(theme::TEXT)
+                .frame(false)
+                .horizontal_align(align)
+                .desired_width(field.width() - 8.0)
+                .margin(egui::Margin::symmetric(4, 1))
+                .show(ui)
         })
         .inner;
-    if text != before {
-        // the field and unit follow the new width in the next frame
-        ui.ctx().request_repaint();
-    }
+    let text_end = output.galley_pos.x + output.galley.rect.width();
+    // a unit with a space before it (" ms") keeps the caret in that space;
+    // one without ("%") goes after the caret
+    let unit_x = if unit.starts_with(' ') { text_end } else { text_end + 3.0 };
+    ui.painter().text(Pos2::new(unit_x, rect.center().y), Align2::LEFT_CENTER, unit, font.clone(), theme::DIM);
+    let response = output.response;
     if response.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             // as shown, or plain numbers: units and "%" are optional

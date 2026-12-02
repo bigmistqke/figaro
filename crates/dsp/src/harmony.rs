@@ -194,11 +194,20 @@ impl Voices {
     pub fn mix(&mut self, outs: [f32; MAX_VOICES], h: &Harmony, voiced: f32) -> (f32, f32) {
         let len = self.delays[0].len();
         let level = (2.0 * h.blend.clamp(0.0, 1.0)).min(1.0) * VOICE_LEVEL * voiced;
-        let (mut l, mut r) = (0.0, 0.0);
         for i in 0..MAX_VOICES {
             let wanted = if self.notes[i].is_some() { 1.0 } else { 0.0 };
             let g = &mut self.gains[i];
             *g = if *g < wanted { (*g + self.gain_step).min(wanted) } else { (*g - self.gain_step).max(wanted) };
+        }
+        // More voices, a little louder: unrelated voices add up in power
+        // (n of them √n as loud as one, four +6 dB), which crowds the lead
+        // and the limiter. Turned down by ∛n, the choir grows by n^(1/6)
+        // instead: two voices +1 dB over one, four +2 dB. Taken from the
+        // fading gains, so a voice joining or leaving moves it smoothly.
+        let level = level / self.gains.iter().sum::<f32>().max(1.0).cbrt();
+        let (mut l, mut r) = (0.0, 0.0);
+        for i in 0..MAX_VOICES {
+            let g = &self.gains[i];
             self.delays[i][self.delay_pos] = outs[i];
             let delay = (h.humanize.clamp(0.0, 1.0) * DELAY_MS[i] * 0.001 * self.sample_rate) as usize;
             let y = self.delays[i][(self.delay_pos + len - delay.min(len - 1)) % len] * *g * level;
@@ -246,6 +255,26 @@ mod tests {
         let h = Harmony { midi: (1 << 50) | (1 << 72), ..h };
         let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);
         assert_eq!(&notes[..n], &[50, 72]);
+    }
+
+    #[test]
+    fn four_voices_together_are_only_a_little_louder_than_one() {
+        // a voice's level in the mix, alone and with three others singing
+        let level = |n: usize| {
+            let mut v = Voices::new(48000.0, || Shifter::new(48000.0, 1024, 0, 0), || Resynth::new(48000.0, 1024, 1024));
+            for i in 0..n {
+                v.notes[i] = Some(60 + i as i32);
+            }
+            let h = Harmony { width: 0.0, humanize: 0.0, ..Default::default() };
+            let mut l = 0.0;
+            for _ in 0..4800 {
+                l = v.mix([1.0, 0.0, 0.0, 0.0], &h, 1.0).0;
+            }
+            l
+        };
+        // each of four at 1/∛4 of one voice's level: in power, the four
+        // together 2 dB over one
+        assert!((level(4) - level(1) / 4f32.cbrt()).abs() < 1e-4, "{} vs {}", level(4), level(1));
     }
 
     #[test]

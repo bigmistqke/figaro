@@ -3,7 +3,7 @@
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
-use figaro_dsp::{CompressorSettings, Detail, Engine, Harmony, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
+use figaro_dsp::{AddedVibrato, CompressorSettings, Detail, Engine, Harmony, Mode, Scale, Settings, DEFAULT_LOOKAHEAD_MS, MAX_LOOKAHEAD_MS};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 use std::sync::{Arc, RwLock};
@@ -124,8 +124,18 @@ pub struct FigaroParams {
     pub humanize: FloatParam,
     #[id = "flex"]
     pub flex: FloatParam,
+    /// How much of the singer's own vibrato is kept (the window's Keep).
     #[id = "vibrato"]
     pub vibrato: FloatParam,
+    /// A vibrato added on top (the Vibrato column, its dot and knobs).
+    #[id = "vibrato_on"]
+    pub vibrato_on: BoolParam,
+    #[id = "vibrato_rate"]
+    pub vibrato_rate: FloatParam,
+    #[id = "vibrato_depth"]
+    pub vibrato_depth: FloatParam,
+    #[id = "vibrato_onset"]
+    pub vibrato_onset: FloatParam,
     #[id = "mix"]
     pub mix: FloatParam,
     #[id = "gate"]
@@ -296,7 +306,17 @@ impl Default for FigaroParams {
             naturalness: percent("Naturalness", d.naturalness),
             humanize: percent("Humanize", d.humanize),
             flex: percent("Flex-Tune", d.flex),
-            vibrato: percent("Vibrato", d.vibrato),
+            vibrato: percent("Keep Vibrato", d.vibrato),
+            vibrato_on: BoolParam::new("Vibrato", d.added_vibrato.on),
+            vibrato_rate: FloatParam::new("Vibrato Rate", d.added_vibrato.rate_hz, FloatRange::Linear { min: 1.0, max: 10.0 })
+                .with_unit(" Hz")
+                .with_step_size(0.1),
+            vibrato_depth: FloatParam::new("Vibrato Depth", d.added_vibrato.depth_cents, FloatRange::Linear { min: 0.0, max: 100.0 })
+                .with_unit(" ct")
+                .with_step_size(1.0),
+            vibrato_onset: FloatParam::new("Vibrato Onset", d.added_vibrato.onset_ms, FloatRange::Linear { min: 0.0, max: 1000.0 })
+                .with_unit(" ms")
+                .with_step_size(10.0),
             mix: percent("Mix", d.mix),
             gate: FloatParam::new("Gate", d.gate_db, FloatRange::Linear { min: -100.0, max: -20.0 })
                 .with_unit(" dB")
@@ -310,7 +330,7 @@ impl Default for FigaroParams {
                 })),
             smooth: percent("Smooth", d.smooth),
             consonants: FloatParam::new(
-                "Consonants",
+                "Diction",
                 d.consonants_db,
                 FloatRange::Linear { min: -24.0, max: 6.0 },
             )
@@ -454,6 +474,12 @@ impl Figaro {
             humanize: p.humanize.value(),
             flex: p.flex.value(),
             vibrato: p.vibrato.value(),
+            added_vibrato: AddedVibrato {
+                on: p.vibrato_on.value(),
+                rate_hz: p.vibrato_rate.value(),
+                depth_cents: p.vibrato_depth.value(),
+                onset_ms: p.vibrato_onset.value(),
+            },
             mix: p.mix.value(),
             // Tone bypassed: gate open, no smoothing, consonants as they are
             gate_db: if !p.tone.value() || p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },

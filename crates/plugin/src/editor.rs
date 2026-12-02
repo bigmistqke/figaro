@@ -810,8 +810,10 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let p = ui.painter();
         let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
         p.rect_filled(rect, corners, fill);
+        // a harmony voice: stripes in the sung key's blue
+        let voice_blue = mix(theme::ACCENT, base, 0.62);
         if voice {
-            stripes(p, rect, 5.0, mix(theme::ACCENT, base, 0.62));
+            stripes(p, rect, 5.0, voice_blue);
         }
         if black {
             p.rect_stroke(rect, corners, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
@@ -826,7 +828,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if sung {
+        let label = if sung || voice {
             mix(theme::ACCENT, Color32::WHITE, 0.25)
         } else if on {
             theme::ACCENT
@@ -836,9 +838,8 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
             Color32::from_rgb(0x5a, 0x5f, 0x68)
         };
         if voice {
-            // a disc of the key's own colour under the name, so the stripes
-            // don't run through it
-            p.circle_filled(Pos2::new(rect.center().x, rect.bottom() - 17.0), 11.0, fill);
+            // the name on a disc of the stripes' blue, so they don't run through it
+            p.circle_filled(Pos2::new(rect.center().x, rect.bottom() - 17.0), 11.0, voice_blue);
         }
         p.text(Pos2::new(rect.center().x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, NOTE_NAMES[n], label_font(12.0), label);
     };

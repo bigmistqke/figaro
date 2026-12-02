@@ -1037,10 +1037,12 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     let x = left_mid.x + 2.0 * r + 9.0;
     if !typing {
         let value = param.normalized_value_to_string(v, true);
-        p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), fade(theme::TEXT));
+        // hover isn't dimmed with the bar: it shows the knob can be turned
+        let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
+        p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), color);
     }
-    let label_color = if hot { theme::TEXT } else { theme::DIM };
-    spaced(ui, &label.to_uppercase(), label_font(10.5), fade(label_color), 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
+    let label_color = if hot { knob_label_color(true) } else { fade(knob_label_color(false)) };
+    spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
 }
 
 // ---- the strip of knobs ------------------------------------------------------------------------
@@ -1253,7 +1255,18 @@ fn turn<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter
     hot
 }
 
-/// `hot`: under the pointer or being turned, when its label lights up.
+/// A knob's value: a little below full brightness, full while the knob is
+/// under the pointer or being turned.
+fn knob_value_color(hot: bool) -> Color32 {
+    if hot { theme::TEXT } else { mix(theme::TEXT, theme::DIM, 0.75) }
+}
+
+/// A knob's label: grey, lighter (but still below the value) when hot.
+fn knob_label_color(hot: bool) -> Color32 {
+    if hot { mix(theme::TEXT, theme::DIM, 0.5) } else { theme::DIM }
+}
+
+/// `hot`: under the pointer or being turned, when its value and label light up.
 fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool, hot: bool) {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
@@ -1277,13 +1290,15 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
 
     if !typing {
         let value = param.normalized_value_to_string(v, true);
-        p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), fade(theme::TEXT));
+        // hover isn't dimmed (Ceiling with the Limiter off): the knob still turns
+        let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
+        p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), color);
     }
     spaced(
         ui,
         &label.to_uppercase(),
         label_font(10.5),
-        fade(if hot { theme::TEXT } else { theme::DIM }),
+        if hot { knob_label_color(true) } else { fade(knob_label_color(false)) },
         1.2,
         Pos2::new(top_centre.x, top_centre.y + size + 21.0),
         Align2::CENTER_TOP,

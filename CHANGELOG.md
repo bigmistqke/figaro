@@ -46,3 +46,48 @@ What changed in each version, in plain words. The newest is on top.
   scale, as in other tuners. MIDI Release in the ··· menu is gone.
 - Menus, buttons and knobs all light up the same way under the pointer,
   and many small spacing and drawing fixes.
+
+## 0.2.0
+
+### New
+
+- **Tune to MIDI notes.** Play MIDI into Figaro and, while you hold
+  notes, your voice is tuned to them instead of the scale. The keyboard
+  shows the held notes. MIDI Release in the ··· menu chooses what
+  happens when you let go: keep the last notes, or go back to the
+  scale.
+- **A standalone app**, for trying Figaro without a DAW (when building
+  it yourself).
+
+### Changed
+
+- **Vocoder is the default mode** for new instances and the Default,
+  Punchy and Hard tune presets. Natural keeps Grain.
+- **Mode moved** to a menu on the scale row. Next to it, a **Quality**
+  menu (High, Medium, Low) sets the Vocoder's detail; it shows only in
+  Vocoder mode. It used to be Vocoder Detail in the ··· menu; saved sets
+  keep their value.
+- When the scale changes, a held note that's no longer in it moves to
+  the new scale at once, instead of a moment later.
+- The ··· menu and the menus that open near the window's right edge are
+  redrawn to fit the window.
+
+## 0.1.0
+
+The first release: a hard-snap vocal pitch corrector, as a VST3 and CLAP
+plugin for macOS, Windows and Linux.
+
+- **Two ways to move the voice.** Grain shifts your real voice and keeps
+  its breath and texture. Vocoder rebuilds it from steady harmonics:
+  cleaner and more synthetic.
+- **A keyboard that is the scale.** Pick a key and scale, or click notes
+  on and off to make your own. The note your voice is tuned to lights
+  up.
+- **Tuning controls:** Amount (how hard it snaps), Retune (how fast), and
+  Natural, Humanize, Flex and Vibrato to let more of your own movement
+  through.
+- **Tone and dynamics** after the tuning: gate, softer consonants and
+  breaths, compressor, output gain and a limiter.
+- **Presets:** Default, Punchy, Hard tune and Natural. Save your own,
+  with only the parts you choose: one saved without the Key group never
+  changes your key or scale. Every DAW on the computer shares them.

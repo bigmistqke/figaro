@@ -746,16 +746,17 @@ fn set_custom(params: &FigaroParams, setter: &ParamSetter, notes: u16) {
 /// Scale, key and scale menus on the left; Mode on the right, its menu's
 /// edge on the keyboard's. `midi`: non-zero while MIDI notes are the scale.
 fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter, midi: u16) {
-    // labels GT from their menus, groups G apart, all on the row's middle
+    // every label and menu G apart, all on the row's middle (GT is only
+    // for the header's preset box, Save and ···)
     let middle = o.y + H / 2.0;
     let boxed = |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(w, H));
     let t = spaced(ui, "SCALE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x, middle), Align2::LEFT_CENTER);
-    let key_box = boxed(t.right() + GT, 54.0);
+    let key_box = boxed(t.right() + G, 54.0);
     let key = params.key.value() as usize;
     if let Some(i) = select(ui, key_box, NOTE_NAMES[key], &NOTE_NAMES, Some(key), "key-menu") {
         set_normalized(setter, &params.key, i as f32 / 11.0);
     }
-    let scale_box = boxed(key_box.right() + GT, 156.0);
+    let scale_box = boxed(key_box.right() + G, 156.0);
     let scale = params.scale.value() as usize;
     if let Some(i) = select(ui, scale_box, SCALE_NAMES[scale], &SCALE_NAMES, Some(scale), "scale-menu") {
         if i == 7 {
@@ -773,17 +774,17 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
     // Mode, at the right margin
     let right = o.x - G + WIDTH - G;
     let mode_box = boxed(right - 124.0, 124.0);
-    let mode_title = spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - GT, middle), Align2::RIGHT_CENTER);
+    let mode_title = spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - G, middle), Align2::RIGHT_CENTER);
     let mode = params.mode.value() as usize;
     const MODES: [&str; 2] = ["Grain", "Vocoder"];
     if let Some(i) = select(ui, mode_box, MODES[mode], &MODES, Some(mode), "mode-menu") {
         set_normalized(setter, &params.mode, i as f32);
     }
 
-    // Quality, G before Mode's group, only while Vocoder is chosen: it does nothing in Grain
+    // Quality, G before MODE, only while Vocoder is chosen: it does nothing in Grain
     if params.mode.value() == ModeParam::Vocoder {
         let quality_box = boxed(mode_title.left() - G - 104.0, 104.0);
-        spaced(ui, "QUALITY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(quality_box.left() - GT, middle), Align2::RIGHT_CENTER);
+        spaced(ui, "QUALITY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(quality_box.left() - G, middle), Align2::RIGHT_CENTER);
         let quality = params.detail.value() as usize;
         const QUALITIES: [&str; 3] = ["High", "Medium", "Low"];
         if let Some(i) = select(ui, quality_box, QUALITIES[quality], &QUALITIES, Some(quality), "quality-menu") {

@@ -61,7 +61,7 @@ jobs:
             zip -r -y "../../$zip_name" Figaro.vst3 Figaro.clap LICENSE README.md
           fi
           echo "ZIP_NAME=$zip_name" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ZIP_NAME }}
           path: ${{ env.ZIP_NAME }}
@@ -87,10 +87,10 @@ jobs:
           width=$(( $(file docs/figaro.png | sed -E 's/.*PNG image data, ([0-9]+) x.*/\1/') / 2 ))
           image="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/docs/figaro.png"
           { echo "<img src=\"$image\" alt=\"Figaro $version's window\" width=\"$width\">"; echo; cat changes.md; } > notes.md
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: '*.zip'
           body_path: notes.md

@@ -1282,7 +1282,7 @@ fn knob_value_color(hot: bool) -> Color32 {
 
 /// A knob's grey track: lighter when hot, a step below the hot label.
 fn knob_track_color(hot: bool) -> Color32 {
-    if hot { mix(knob_label_color(true), theme::LINE, 0.3) } else { theme::LINE }
+    if hot { mix(knob_label_color(true), theme::LINE, 0.6) } else { theme::LINE }
 }
 
 /// A knob's label: grey, lighter (but still below the value) when hot.

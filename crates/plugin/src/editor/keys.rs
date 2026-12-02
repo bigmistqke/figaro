@@ -292,7 +292,8 @@ pub(super) fn begin_frame(ctx: &egui::Context) {
 /// reached with Tab, and nothing else has the keys (a text field being
 /// typed in, an open list).
 ///
-/// - [`Stop::steps`]: the arrow keys, to step its value;
+/// - [`Stop::steps`]: the arrow keys, to step through a list's entries;
+/// - [`Stop::turns`]: the arrow keys, to turn a value up or down;
 /// - [`Stop::start`]: only once reached with Tab, a key that starts
 ///   working in it: Enter or Space, or a character it takes;
 /// - [`Stop::outline`]: the pointer's outline, while Tab is on it.
@@ -323,6 +324,18 @@ impl Stop {
             let next = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowRight);
             let prev = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowLeft);
             next as i32 - prev as i32
+        })
+    }
+
+    /// ↑ → turn the value up, ↓ ← down: 1, -1 or 0.
+    pub(super) fn turns(&self, ui: &egui::Ui) -> i32 {
+        if !self.hot {
+            return 0;
+        }
+        ui.input(|i| {
+            let up = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight);
+            let down = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft);
+            up as i32 - down as i32
         })
     }
 

@@ -1577,7 +1577,7 @@ fn knob_input<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
     let hot = turn(ui, rect, id, param, setter);
     let stop = keys::Stop::new(ui, id, rect, hot);
     let focused = stop.focused;
-    let (by, start) = (stop.steps(ui), stop.start(ui, keys::number));
+    let (by, start) = (stop.turns(ui), stop.start(ui, keys::number));
     if by != 0 {
         let fine = ui.input(|i| i.modifiers.shift);
         let v = param.unmodulated_normalized_value();

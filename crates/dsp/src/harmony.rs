@@ -62,7 +62,6 @@ pub struct Harmony {
 impl Default for Harmony {
     fn default() -> Self {
         // a 3rd above
-        // a 3rd above
         Self { on: false, steps: 1 << 8, midi: 0, blend: 0.5, width: 0.5, humanize: 0.3 }
     }
 }

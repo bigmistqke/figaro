@@ -5,7 +5,7 @@ CLAP). By default it snaps every note hard onto the scale, for the robotic
 tuned sound; the Tuning controls loosen it up.
 
 <p align="center">
-  <img src="docs/figaro.png" alt="Figaro's window: a preset bar, the scale and mode menus, the keyboard, and the Tuning, Tone, Dynamics, Output and Limiter controls" width="751">
+  <img src="docs/figaro.png" alt="Figaro's window: a preset bar, the scale and mode menus, the keyboard, and the Tuning, Vibrato, Tone, Dynamics, Output and Limit controls, and the Harmony bar" width="751">
 </p>
 
 ## How it works

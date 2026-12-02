@@ -708,7 +708,10 @@ fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], cu
     let p = ui.painter();
     p.rect_filled(rect, 4.0, fade(theme::FIELD));
     p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
-    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), fade(theme::TEXT));
+    // on hover the text turns white, at full strength even when faded:
+    // the menu still opens
+    let text = if response.hovered() { Color32::WHITE } else { fade(theme::TEXT) };
+    p.text(Pos2::new(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER, shown, value_font(14.5), text);
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, fade(theme::DIM));
     if response.hovered() {
         hover_outline(ui, rect, 4);

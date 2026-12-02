@@ -148,6 +148,11 @@ pub struct FigaroParams {
     pub output_gain: FloatParam,
     #[id = "limit"]
     pub limiter: BoolParam,
+    /// The Tone and Dynamics modules on or bypassed (their dots).
+    #[id = "tone"]
+    pub tone: BoolParam,
+    #[id = "dynamics"]
+    pub dynamics: BoolParam,
     #[id = "ceiling"]
     pub ceiling: FloatParam,
     /// How far the pitch detector looks ahead. More = notes in tune from
@@ -360,6 +365,8 @@ impl Default for FigaroParams {
             .with_unit(" dB")
             .with_step_size(0.1),
             limiter: BoolParam::new("Limiter", true),
+            tone: BoolParam::new("Tone", true),
+            dynamics: BoolParam::new("Dynamics", true),
             ceiling: FloatParam::new("Ceiling", d.limiter_db, FloatRange::Linear { min: -12.0, max: 3.0 })
                 .with_unit(" dB")
                 .with_step_size(0.1),
@@ -457,15 +464,21 @@ impl Figaro {
             flex: p.flex.value(),
             vibrato: p.vibrato.value(),
             mix: p.mix.value(),
-            gate_db: if p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
-            smooth: p.smooth.value(),
-            consonants_db: p.consonants.value(),
-            compressor: CompressorSettings {
-                threshold_db: p.comp_threshold.value(),
-                ratio: p.comp_ratio.value(),
-                attack_ms: p.comp_attack.value(),
-                release_ms: p.comp_release.value(),
-                makeup_db: p.comp_makeup.value(),
+            // Tone bypassed: gate open, no smoothing, consonants as they are
+            gate_db: if !p.tone.value() || p.gate.value() <= -100.0 { -120.0 } else { p.gate.value() },
+            smooth: if p.tone.value() { p.smooth.value() } else { 0.0 },
+            consonants_db: if p.tone.value() { p.consonants.value() } else { 0.0 },
+            // Dynamics bypassed: no compression
+            compressor: if p.dynamics.value() {
+                CompressorSettings {
+                    threshold_db: p.comp_threshold.value(),
+                    ratio: p.comp_ratio.value(),
+                    attack_ms: p.comp_attack.value(),
+                    release_ms: p.comp_release.value(),
+                    makeup_db: p.comp_makeup.value(),
+                }
+            } else {
+                CompressorSettings::OFF
             },
             output_gain_db: p.output_gain.value(),
             limiter: p.limiter.value(),

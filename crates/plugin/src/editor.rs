@@ -1137,21 +1137,23 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     knob(ui, Pos2::new(spread(c, 3, 1), row2), &params.flex, "Flex", setter, false);
     knob(ui, Pos2::new(spread(c, 3, 2), row2), &params.vibrato, "Vibrato", setter, false);
 
-    // Tone: Gate, Smooth; Consonants centred under them
+    // Tone: Gate, Smooth; Consonants centred under them; its dot bypasses it
     let c = columns[1];
-    title(ui, "Tone", Pos2::new(c.left() + pad, o.y + pad));
-    knob(ui, Pos2::new(spread(c, 2, 0), top), &params.gate, "Gate", setter, false);
-    knob(ui, Pos2::new(spread(c, 2, 1), top), &params.smooth, "Smooth", setter, false);
-    knob(ui, Pos2::new(c.center().x, row2), &params.consonants, "Consonants", setter, false);
+    let t = title(ui, "Tone", Pos2::new(c.left() + pad, o.y + pad));
+    let off = !module_dot(ui, c, t, &params.tone, setter, "Tone on", "Tone off: gate, smoothing and consonant level bypassed");
+    knob(ui, Pos2::new(spread(c, 2, 0), top), &params.gate, "Gate", setter, off);
+    knob(ui, Pos2::new(spread(c, 2, 1), top), &params.smooth, "Smooth", setter, off);
+    knob(ui, Pos2::new(c.center().x, row2), &params.consonants, "Consonants", setter, off);
 
-    // Dynamics: Thresh, Ratio, Makeup; Attack, Release centred under them
+    // Dynamics: Thresh, Ratio, Makeup; Attack, Release centred under them; its dot bypasses it
     let c = columns[2];
-    title(ui, "Dynamics", Pos2::new(c.left() + pad, o.y + pad));
-    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.comp_threshold, "Thresh", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.comp_ratio, "Ratio", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.comp_makeup, "Makeup", setter, false);
-    knob(ui, Pos2::new(packed(c, 2, 0), row2), &params.comp_attack, "Attack", setter, false);
-    knob(ui, Pos2::new(packed(c, 2, 1), row2), &params.comp_release, "Release", setter, false);
+    let t = title(ui, "Dynamics", Pos2::new(c.left() + pad, o.y + pad));
+    let off = !module_dot(ui, c, t, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
+    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.comp_threshold, "Thresh", setter, off);
+    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.comp_ratio, "Ratio", setter, off);
+    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.comp_makeup, "Makeup", setter, off);
+    knob(ui, Pos2::new(packed(c, 2, 0), row2), &params.comp_attack, "Attack", setter, off);
+    knob(ui, Pos2::new(packed(c, 2, 1), row2), &params.comp_release, "Release", setter, off);
 
     // Output: Mix above Gain
     let c = columns[3];
@@ -1162,19 +1164,27 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     // Limiter: the title and its dot on one line, Ceiling below (dimmed when off)
     let c = columns[4];
     let t = title(ui, "Limiter", Pos2::new(c.left() + pad, o.y + pad));
-    let on = params.limiter.value();
-    let dot = Pos2::new(c.right() - DOT_SPACE - DOT_R, t.center().y);
-    let dot_response = ui
-        .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("limiter"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tip(if on { "Limiter on: peaks never pass the ceiling" } else { "Limiter off" }));
-    paint_dot(ui, dot, on, dot_response.hovered());
-    if dot_response.clicked() {
-        setter.begin_set_parameter(&params.limiter);
-        setter.set_parameter(&params.limiter, !on);
-        setter.end_set_parameter(&params.limiter);
-    }
+    let on = module_dot(ui, c, t, &params.limiter, setter, "Limiter on: peaks never pass the ceiling", "Limiter off");
     knob(ui, Pos2::new(c.center().x, top), &params.ceiling, "Ceiling", setter, !on);
+}
+
+/// A module's on/off dot at the right of column `c`, level with its title
+/// `t`, as far from the column's edge as the Limiter's. Returns whether the
+/// module is on.
+fn module_dot(ui: &mut egui::Ui, c: Rect, t: Rect, param: &BoolParam, setter: &ParamSetter, on_hint: &str, off_hint: &str) -> bool {
+    let on = param.value();
+    let dot = Pos2::new(c.right() - DOT_SPACE - DOT_R, t.center().y);
+    let response = ui
+        .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with(("module-dot", param.name())), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tip(if on { on_hint } else { off_hint }));
+    paint_dot(ui, dot, on, response.hovered());
+    if response.clicked() {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, !on);
+        setter.end_set_parameter(param);
+    }
+    on
 }
 
 /// A knob, centred on `top_centre.x` with its top at `top_centre.y`:

@@ -68,6 +68,7 @@ memory, so restart the DAW to hear a new version.
   is a hard snap); *Retune* how fast; *Natural*, *Humanize*, *Flex* and
   *Vibrato* let more of the singer's own movement through.
 - **Tone, Dynamics, Output, Limiter** shape the sound after the tuning.
+  Tone, Dynamics and Limiter each have a dot that switches them off.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default. Click a knob's value to type one, and Enter to set it.
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;

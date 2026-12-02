@@ -540,6 +540,26 @@ fn harmony_switched_on_while_singing_has_its_voice() {
 }
 
 #[test]
+fn six_lit_steps_give_six_voices() {
+    // A3 sung, C major. An octave and a 3rd below, a 2nd, 3rd and 5th
+    // above and an octave above: A2, F3, B3, C4, E4 and A4.
+    let input = synth((SR * 1.0) as usize, |_| 220.0);
+    let steps = 1 << 0 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 10 | 1 << 13;
+    for mode in MODES {
+        let harmony = figaro_dsp::Harmony { steps, ..third_above(mode).harmony };
+        let mut engine = Engine::new(SR);
+        for block in input.chunks(512) {
+            engine.set_settings(Settings { harmony, ..third_above(mode) });
+            for &x in block {
+                engine.process_stereo(x);
+            }
+        }
+        let notes: Vec<i32> = engine.status().voice_notes.iter().flatten().copied().collect();
+        assert_eq!(notes, [45, 53, 59, 60, 64, 69], "{mode:?}");
+    }
+}
+
+#[test]
 fn harmony_voices_sing_after_the_mode_is_switched() {
     let input = synth((SR * 3.0) as usize, |_| 220.0);
     for (a, b) in [(MODES[0], MODES[1]), (MODES[1], MODES[0])] {

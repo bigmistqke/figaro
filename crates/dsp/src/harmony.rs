@@ -8,8 +8,9 @@ use crate::resynth::Resynth;
 use crate::scale::Scale;
 use crate::shifter::Shifter;
 
-/// Most harmony voices at once.
-pub const MAX_VOICES: usize = 4;
+/// Most harmony voices at once. The plugin's Voices setting chooses how
+/// many of them may sing; this is its top.
+pub const MAX_VOICES: usize = 8;
 
 /// The steps a voice can sit at, relative to the lead, as bits of
 /// [`Harmony::steps`]: an octave, a 7th … a 2nd below, then a 2nd … a 7th
@@ -125,10 +126,12 @@ pub fn voice_notes(h: &Harmony, lead: i32, key: u8, scale: Scale) -> ([i32; MAX_
 
 /// Per voice: a fixed detune (cents), drift rate (Hz), delay (ms) and
 /// place (−1 left … 1 right) at full Humanize and Width.
-const DETUNE: [f32; MAX_VOICES] = [7.0, -6.0, 4.0, -9.0];
-const DRIFT_HZ: [f32; MAX_VOICES] = [0.21, 0.17, 0.25, 0.19];
-const DELAY_MS: [f32; MAX_VOICES] = [12.0, 18.0, 8.0, 22.0];
-const PLACE: [f32; MAX_VOICES] = [-1.0, 1.0, -0.5, 0.5];
+/// Voices alternate sides, the first four widest; with more, the rest
+/// fill in between.
+const DETUNE: [f32; MAX_VOICES] = [7.0, -6.0, 4.0, -9.0, 5.0, -4.0, 8.0, -7.0];
+const DRIFT_HZ: [f32; MAX_VOICES] = [0.21, 0.17, 0.25, 0.19, 0.23, 0.15, 0.27, 0.18];
+const DELAY_MS: [f32; MAX_VOICES] = [12.0, 18.0, 8.0, 22.0, 15.0, 10.0, 20.0, 6.0];
+const PLACE: [f32; MAX_VOICES] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
 const MAX_DELAY_MS: f32 = 25.0;
 /// Each voice's level against the lead's.
 const VOICE_LEVEL: f32 = 0.7;
@@ -267,8 +270,10 @@ mod tests {
             }
             let h = Harmony { width: 0.0, humanize: 0.0, ..Default::default() };
             let mut l = 0.0;
+            let mut outs = [0.0; MAX_VOICES];
+            outs[0] = 1.0;
             for _ in 0..4800 {
-                l = v.mix([1.0, 0.0, 0.0, 0.0], &h, 1.0).0;
+                l = v.mix(outs, &h, 1.0).0;
             }
             l
         };

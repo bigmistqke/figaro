@@ -1102,8 +1102,10 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 /// sharing the width equally. The steps with a voice are lit; lit ones
 /// past Voices (not in `sounding`) are lit dimmer: chosen, but muted.
 fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, sounding: u16, fade: impl Fn(Color32) -> Color32) {
-    // the sung note's line: two screen pixels, in design units
-    let stem_w = 2.0 / pixels(ui);
+    // the sung note's line: two screen pixels, with a pixel of the bar's
+    // dark either side, so it still shows between two lit steps
+    let px = 1.0 / pixels(ui);
+    let stem_w = 4.0 * px;
     let steps = params.harmony_steps();
     let n = steps.len() / 2; // a side
     let cell = (rect.width() - stem_w) / steps.len() as f32;
@@ -1115,7 +1117,8 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
     for (i, step) in steps.into_iter().enumerate() {
         if i == n {
             let stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(stem_w, rect.height())));
-            ui.painter().rect_filled(stem, 0.0, fade(theme::ACCENT));
+            ui.painter().rect_filled(stem, 0.0, fade(theme::FIELD));
+            ui.painter().rect_filled(stem.shrink2(Vec2::new(px, 0.0)), 0.0, fade(theme::ACCENT));
             x += stem_w;
         }
         // each cell's edges on screen pixels, so outlines and dividers are

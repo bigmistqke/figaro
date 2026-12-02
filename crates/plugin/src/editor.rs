@@ -20,11 +20,91 @@ use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The layout's size, in design units: everything is placed in these.
-const WIDTH: f32 = 852.0;
-const HEIGHT: f32 = 528.0;
-/// The Harmony bar along the bottom of the window.
-const BAR_H: f32 = 56.0;
+/// The grid every size and position in the window follows (design units;
+/// the window draws them at [`SCALE`]). See the comments on each for what
+/// it is; nothing is placed by hand.
+mod grid {
+    /// The gap between neighbours: window margin, column padding, title to
+    /// dot, and (twice) between the parts of the Harmony bar.
+    pub const G: f32 = 6.0;
+    /// The tight gap, inside a group: a label and its menu, the header's
+    /// preset box, Save and ···.
+    pub const GT: f32 = 4.0;
+    /// Every box, menu, switch and button.
+    pub const H: f32 = 28.0;
+    /// A knob's diameter.
+    pub const KNOB: f32 = 48.0;
+    /// A knob row: the knob, its value tucked under the open arc, its
+    /// label; exactly its content.
+    pub const R: f32 = KNOB + 23.0;
+    /// A knob's slot: the widest knob, value or label (HUMANIZE, -55.0 dB),
+    /// plus G, plus GT between neighbours.
+    pub const K: f32 = 66.0;
+    /// A column title's height.
+    pub const TITLE: f32 = 14.0;
+    /// A module dot's glow, the dot's edge for spacing.
+    pub const GLOW: f32 = 8.0;
+    /// The header: a control with G above and below.
+    pub const HEADER: f32 = H + 2.0 * G;
+    /// The keyboard: three controls high.
+    pub const KEYS: f32 = 3.0 * H;
+    /// The strip's columns: their names and how many slots wide.
+    pub const COLUMNS: [(&str, usize); 6] = [("Tuning", 3), ("Vibrato", 2), ("Tone", 2), ("Dynamics", 2), ("Output", 1), ("Limit", 1)];
+
+    pub const fn column_w(slots: usize) -> f32 {
+        slots as f32 * K + 2.0 * G
+    }
+    pub const fn width() -> f32 {
+        let mut w = 0.0;
+        let mut i = 0;
+        while i < COLUMNS.len() {
+            w += column_w(COLUMNS[i].1);
+            i += 1;
+        }
+        w
+    }
+    pub const SCALE_Y: f32 = HEADER + G;
+    pub const KEYS_Y: f32 = SCALE_Y + H + G;
+    pub const STRIP_Y: f32 = KEYS_Y + KEYS + G;
+    pub const TITLE_Y: f32 = STRIP_Y + G;
+    pub const ROW1: f32 = TITLE_Y + TITLE + G;
+    pub const ROW2: f32 = ROW1 + R + 2.0 * G;
+    pub const BAR_LINE: f32 = ROW2 + R + 2.0 * G;
+    pub const BAR_Y: f32 = BAR_LINE + G;
+    pub const HEIGHT: f32 = BAR_Y + H + G;
+}
+use grid::{G, GT, H};
+
+/// The layout's size, in design units.
+const WIDTH: f32 = grid::width();
+const HEIGHT: f32 = grid::HEIGHT;
+
+/// A column of the strip, placed.
+#[derive(Clone, Copy)]
+struct Column {
+    left: f32,
+    right: f32,
+}
+
+impl Column {
+    /// The centre of slot `i`.
+    fn slot(self, i: usize) -> f32 {
+        self.left + G + grid::K * (i as f32 + 0.5)
+    }
+    fn width(self) -> f32 {
+        self.right - self.left
+    }
+}
+
+/// The strip's columns, left to right, from the window's left edge `x0`.
+fn columns(x0: f32) -> [Column; 6] {
+    let mut x = x0;
+    grid::COLUMNS.map(|(_, slots)| {
+        let c = Column { left: x, right: x + grid::column_w(slots) };
+        x = c.right;
+        c
+    })
+}
 /// How big the window is drawn: design units to points. Every layer
 /// (the window, its menus and dialogs) is scaled by this, input included.
 const SCALE: f32 = 0.75;
@@ -200,14 +280,6 @@ fn title(ui: &egui::Ui, text: &str, pos: Pos2) -> Rect {
     spaced(ui, &text.to_uppercase(), label_font(11.0), theme::ACCENT, 1.6, pos, Align2::LEFT_TOP)
 }
 
-/// How wide `title` draws `text`.
-fn title_width(ui: &egui::Ui, text: &str) -> f32 {
-    let mut job = LayoutJob::default();
-    let format = TextFormat { font_id: label_font(11.0), extra_letter_spacing: 1.6, ..Default::default() };
-    job.append(&text.to_uppercase(), 0.0, format);
-    ui.fonts(|f| f.layout_job(job)).size().x
-}
-
 // ---- state -------------------------------------------------------------------------------------
 
 /// What the window keeps while it is open.
@@ -249,18 +321,18 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU
                 ui.painter().rect_filled(layout, 0.0, theme::BG);
                 header(ui, origin, &params, setter, state);
                 let midi = midi.load(Ordering::Relaxed);
-                scale_row(ui, origin + Vec2::new(16.0, 60.0), &params, setter, midi);
+                scale_row(ui, origin + Vec2::new(G, grid::SCALE_Y), &params, setter, midi);
                 keyboard(
                     ui,
-                    Rect::from_min_size(origin + Vec2::new(16.0, 98.0), Vec2::new(WIDTH - 32.0, 100.0)),
+                    Rect::from_min_size(origin + Vec2::new(G, grid::KEYS_Y), Vec2::new(WIDTH - 2.0 * G, grid::KEYS)),
                     &params,
                     setter,
                     sung.load(Ordering::Relaxed),
                     midi,
                     voices.load(Ordering::Relaxed),
                 );
-                strip(ui, origin + Vec2::new(0.0, 214.0), &params, setter);
-                harmony_bar(ui, origin + Vec2::new(0.0, HEIGHT - BAR_H), &params, setter);
+                strip(ui, origin, &params, setter);
+                harmony_bar(ui, origin, &params, setter);
             });
             save_dialog(ctx, &params, state);
         },
@@ -270,20 +342,21 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU
 // ---- header and presets ------------------------------------------------------------------------
 
 fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter, state: &mut State) {
-    let bar = Rect::from_min_size(o, Vec2::new(WIDTH, 48.0));
+    let bar = Rect::from_min_size(o, Vec2::new(WIDTH, grid::HEADER));
     ui.painter().rect_filled(bar, 0.0, theme::PANEL);
     ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
-    spaced(ui, "FIGARO", value_font(14.0), theme::TEXT, 2.0, Pos2::new(o.x + 18.0, bar.center().y), Align2::LEFT_CENTER);
+    spaced(ui, "FIGARO", value_font(14.0), theme::TEXT, 2.0, Pos2::new(o.x + G, bar.center().y), Align2::LEFT_CENTER);
 
     let current_name = params.preset_name.read().map(|n| n.clone()).unwrap_or_default();
     let current = state.presets.iter().position(|p| p.name == current_name);
     let changed = current.is_some_and(|i| differs(&state.presets[i], params));
 
-    // From the right: ···, Save…, then the preset box with ◀ name ▶.
+    // From the right, inside the margin and GT apart: ···, Save, then the
+    // preset box with ◀ name ▶.
     let y = bar.center().y;
-    let more = Rect::from_center_size(Pos2::new(o.x + WIDTH - 34.0, y), Vec2::new(30.0, 28.0));
-    let save = Rect::from_min_max(Pos2::new(more.left() - 80.0, y - 14.0), Pos2::new(more.left() - 8.0, y + 14.0));
-    let preset = Rect::from_min_max(Pos2::new(save.left() - 228.0, y - 14.0), Pos2::new(save.left() - 8.0, y + 14.0));
+    let more = Rect::from_min_size(Pos2::new(o.x + WIDTH - G - 30.0, y - H / 2.0), Vec2::new(30.0, H));
+    let save = Rect::from_min_size(Pos2::new(more.left() - GT - 72.0, y - H / 2.0), Vec2::new(72.0, H));
+    let preset = Rect::from_min_size(Pos2::new(save.left() - GT - 220.0, y - H / 2.0), Vec2::new(220.0, H));
 
     // the preset box
     let p = ui.painter();
@@ -649,15 +722,16 @@ fn set_custom(params: &FigaroParams, setter: &ParamSetter, notes: u16) {
 /// Scale, key and scale menus on the left; Mode on the right, its menu's
 /// edge on the keyboard's. `midi`: non-zero while MIDI notes are the scale.
 fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter, midi: u16) {
-    // the title centred on the boxes' middle line
-    let middle = o.y - 4.0 + 15.0;
+    // labels GT from their menus, groups G apart, all on the row's middle
+    let middle = o.y + H / 2.0;
+    let boxed = |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(w, H));
     let t = spaced(ui, "SCALE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x, middle), Align2::LEFT_CENTER);
-    let key_box = Rect::from_min_size(Pos2::new(t.right() + 14.0, o.y - 4.0), Vec2::new(54.0, 30.0));
+    let key_box = boxed(t.right() + GT, 54.0);
     let key = params.key.value() as usize;
     if let Some(i) = select(ui, key_box, NOTE_NAMES[key], &NOTE_NAMES, Some(key), "key-menu") {
         set_normalized(setter, &params.key, i as f32 / 11.0);
     }
-    let scale_box = Rect::from_min_size(Pos2::new(key_box.right() + 10.0, o.y - 4.0), Vec2::new(176.0, 30.0));
+    let scale_box = boxed(key_box.right() + GT, 156.0);
     let scale = params.scale.value() as usize;
     if let Some(i) = select(ui, scale_box, SCALE_NAMES[scale], &SCALE_NAMES, Some(scale), "scale-menu") {
         if i == 7 {
@@ -669,25 +743,23 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
     }
     if midi != 0 {
         // MIDI notes are the scale now: say so beside the menus
-        spaced(ui, "MIDI", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(scale_box.right() + 14.0, middle), Align2::LEFT_CENTER);
+        spaced(ui, "MIDI", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(scale_box.right() + G, middle), Align2::LEFT_CENTER);
     }
 
-    // Mode, at the right
-    let mode_box = Rect::from_min_max(Pos2::new(o.x + WIDTH - 32.0 - 124.0, o.y - 4.0), Pos2::new(o.x + WIDTH - 32.0, o.y + 26.0));
-    let mode_title = spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
+    // Mode, at the right margin
+    let right = o.x - G + WIDTH - G;
+    let mode_box = boxed(right - 124.0, 124.0);
+    let mode_title = spaced(ui, "MODE", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(mode_box.left() - GT, middle), Align2::RIGHT_CENTER);
     let mode = params.mode.value() as usize;
     const MODES: [&str; 2] = ["Grain", "Vocoder"];
     if let Some(i) = select(ui, mode_box, MODES[mode], &MODES, Some(mode), "mode-menu") {
         set_normalized(setter, &params.mode, i as f32);
     }
 
-    // Quality, left of Mode, only while Vocoder is chosen: it does nothing in Grain
+    // Quality, G before Mode's group, only while Vocoder is chosen: it does nothing in Grain
     if params.mode.value() == ModeParam::Vocoder {
-        let quality_box = Rect::from_min_max(
-            Pos2::new(mode_title.left() - 28.0 - 104.0, o.y - 4.0),
-            Pos2::new(mode_title.left() - 28.0, o.y + 26.0),
-        );
-        spaced(ui, "QUALITY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(quality_box.left() - 14.0, middle), Align2::RIGHT_CENTER);
+        let quality_box = boxed(mode_title.left() - G - 104.0, 104.0);
+        spaced(ui, "QUALITY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(quality_box.left() - GT, middle), Align2::RIGHT_CENTER);
         let quality = params.detail.value() as usize;
         const QUALITIES: [&str; 3] = ["High", "Medium", "Low"];
         if let Some(i) = select(ui, quality_box, QUALITIES[quality], &QUALITIES, Some(quality), "quality-menu") {
@@ -889,34 +961,18 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
 /// MIDI, the steps of the scale that have a voice (from the scale), and
 /// Blend, Width and Humanize. Dimmed while off, like the Ceiling knob.
 fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
-    ui.painter().line_segment([o, o + Vec2::new(WIDTH, 0.0)], Stroke::new(1.0_f32, theme::LINE));
-    let mid = o.y + BAR_H / 2.0;
+    let line = o.y + grid::BAR_LINE;
+    ui.painter().line_segment([Pos2::new(o.x, line), Pos2::new(o.x + WIDTH, line)], Stroke::new(1.0_f32, theme::LINE));
+    let top = o.y + grid::BAR_Y;
+    let mid = top + H / 2.0;
     let on = params.harmony.value();
     let dim = !on;
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
+    let [tuning, _, _, _, output, limit] = columns(o.x);
 
-    // The layout, on the strip's grid: the ruler's stem (the sung note) on
-    // the edge between Tone and Dynamics, its halves either side; one gap
-    // between every two things in the bar (dot, menu, ruler, knobs; the
-    // dot sits after its title as the Limiter's does),
-    // the last knob ending at the window's margin.
-    let widths = column_widths(ui);
-    let edge = o.x + widths[0] + widths[1];
-    let (cell_w, cell_gap, stem_w, stem_gap) = (29.0, 3.0, 6.0, 7.0);
-    let half = 4.0 * cell_w + 3.0 * cell_gap;
-    let ruler_left = edge - stem_w / 2.0 - stem_gap - half;
-    let ruler_right = edge + stem_w / 2.0 + stem_gap + half;
-    const KNOBS: [&str; 3] = ["Humanize", "Blend", "Width"];
-    let knob_params = [&params.voice_humanize, &params.blend, &params.width];
-    let knob_ws: [f32; 3] = std::array::from_fn(|i| {
-        let p = knob_params[i];
-        small_knob_width(ui, KNOBS[i], &p.normalized_value_to_string(p.unmodulated_normalized_value(), true))
-    });
-    let gap = (o.x + WIDTH - 16.0 - ruler_right - knob_ws.iter().sum::<f32>()) / 3.0;
-
-    // title and dot, spaced as the Limiter's
-    let t = spaced(ui, "HARMONY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x + 16.0, mid), Align2::LEFT_CENTER);
-    let dot = Pos2::new(t.right() + DOT_SPACE + DOT_R, mid);
+    // HARMONY and its dot, G apart (from the dot's glow)
+    let t = spaced(ui, "HARMONY", label_font(11.0), theme::ACCENT, 1.6, Pos2::new(o.x + G, mid), Align2::LEFT_CENTER);
+    let dot = Pos2::new(t.right() + G + grid::GLOW, mid);
     let dot_response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with("harmony"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
@@ -928,19 +984,31 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
         setter.end_set_parameter(&params.harmony);
     }
 
-    // where the notes come from
-    // the menu fills the space between the dot and the ruler, one gap from each
-    let source = Rect::from_min_max(Pos2::new(dot.x + DOT_R + gap, mid - 15.0), Pos2::new(ruler_left - gap, mid + 15.0));
+    // the menu, G after the dot, to Tuning's right padding
+    let source = Rect::from_min_max(Pos2::new(dot.x + grid::GLOW + G, top), Pos2::new(tuning.right - G, top + H));
     let from_midi = params.harmony_source.value() == crate::HarmonySourceParam::Midi;
-    // a menu, like Key and Scale's
     const SOURCES: [&str; 2] = ["Scale", "MIDI"];
     if let Some(i) = select_faded(ui, source, SOURCES[from_midi as usize], &SOURCES, Some(from_midi as usize), "harmony-source", dim) {
         set_normalized(setter, &params.harmony_source, i as f32);
     }
 
+    // the three small knobs, each centred in a cell as wide as the Limit
+    // column: Width's is Limit, Blend's Output, Human's just left of Output
+    let cell_w = limit.width();
+    let cells = [output.left - cell_w, output.left, limit.left];
+    let knobs: [(&FloatParam, &str); 3] = [(&params.voice_humanize, "Human"), (&params.blend, "Blend"), (&params.width, "Width")];
+    for ((param, label), cell) in knobs.into_iter().zip(cells) {
+        let value = param.normalized_value_to_string(param.unmodulated_normalized_value(), true);
+        let w = small_knob_width(ui, label, &value);
+        small_knob(ui, Pos2::new(cell + cell_w / 2.0 - w / 2.0, mid), param, label, setter, dim);
+    }
+
+    // between the menu and Human's cell, 2·G from each: the interval bar
+    // (from the scale) or Latch (from MIDI)
+    let from = tuning.right + G;
+    let to = cells[0] - G;
     if from_midi {
-        // Latch: keep the last chord after the keys are let go
-        let latch = Rect::from_min_size(Pos2::new(source.right() + gap, mid - 14.0), Vec2::new(72.0, 28.0));
+        let latch = Rect::from_min_size(Pos2::new(from, top), Vec2::new(grid::K - 2.0 * GT, H));
         let lit = params.harmony_latch.value();
         let response = ui
             .interact(latch, ui.id().with("latch"), Sense::click())
@@ -958,67 +1026,81 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             setter.set_parameter(&params.harmony_latch, !lit);
             setter.end_set_parameter(&params.harmony_latch);
         }
+    } else {
+        interval_bar(ui, Rect::from_min_max(Pos2::new(from, top), Pos2::new(to, top + H)), params, setter, fade);
     }
+}
 
-    // the steps: an octave, 6th, 5th, 3rd below | the sung note | 3rd, 5th, 6th, octave above
-    if !from_midi {
-        const NAMES: [&str; 8] = ["8", "6", "5", "3", "3", "5", "6", "8"];
-        const HINTS: [&str; 8] = [
-            "An octave below",
-            "A 6th below",
-            "A 5th below",
-            "A 3rd below",
-            "A 3rd above",
-            "A 5th above",
-            "A 6th above",
-            "An octave above",
-        ];
-        let (w, gap, h) = (cell_w, cell_gap, 28.0);
-        let mut x = ruler_left;
-        for (i, (step, name)) in params.harmony_steps().into_iter().zip(NAMES).enumerate() {
-            if i == 4 {
-                // the sung note, between the two halves
-                let stem = Rect::from_center_size(Pos2::new(edge, mid), Vec2::new(stem_w, h));
-                ui.painter().rect_filled(stem, 3.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
-                x = stem.right() + stem_gap;
-            }
-            let cell = Rect::from_min_size(Pos2::new(x, mid - h / 2.0), Vec2::new(w, h));
-            let lit = step.value();
-            let response = ui
-                .interact(cell, ui.id().with(("step", i)), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(tip(HINTS[i]));
-            let p = ui.painter();
-            // selected as a switch's option is: solid accent, dark text
-            p.rect_filled(cell, 4.0, lit_fill(lit, response.hovered(), fade));
-            p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
-            // on hover the number turns white, as a knob's value does (a lit
-            // step keeps its dark number on the blue)
-            let color = if lit {
-                fade(theme::BG)
-            } else if response.hovered() {
-                Color32::WHITE
-            } else {
-                fade(theme::DIM)
-            };
-            p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), color);
-            if response.hovered() {
-                hover_outline(ui, cell, 4);
-            }
-            if response.clicked() {
-                setter.begin_set_parameter(step);
-                setter.set_parameter(step, !lit);
-                setter.end_set_parameter(step);
-            }
-            x += w + gap;
+/// The steps that can have a voice, as one bar: an octave, 7th … 2nd below,
+/// a thin line for the sung note, then a 2nd … octave above, the steps
+/// sharing the width equally. The steps with a voice are lit.
+fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, fade: impl Fn(Color32) -> Color32) {
+    const STEM: f32 = 3.0;
+    let steps = params.harmony_steps();
+    let n = steps.len() / 2; // a side
+    let cell = (rect.width() - STEM) / steps.len() as f32;
+    let p = ui.painter();
+    p.rect_filled(rect, 4.0, fade(theme::FIELD));
+    let mut x = rect.left();
+    for (i, step) in steps.into_iter().enumerate() {
+        if i == n {
+            let stem = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(STEM, rect.height()));
+            ui.painter().rect_filled(stem, 0.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
+            x += STEM;
         }
+        let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(cell, rect.height()));
+        let lit = step.value();
+        let below = i < n;
+        let interval = if below { n - i } else { i - n + 1 } + 1; // 8 … 2 | 2 … 8
+        let hint = match (interval, below) {
+            (8, true) => "An octave below".to_string(),
+            (8, false) => "An octave above".to_string(),
+            (k, true) => format!("A {} below", ordinal(k)),
+            (k, false) => format!("A {} above", ordinal(k)),
+        };
+        let response = ui
+            .interact(r, ui.id().with(("step", i)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(tip(hint));
+        let first = i == 0;
+        let last = i + 1 == steps.len();
+        let corners = egui::CornerRadius {
+            nw: if first { 4 } else { 0 },
+            sw: if first { 4 } else { 0 },
+            ne: if last { 4 } else { 0 },
+            se: if last { 4 } else { 0 },
+        };
+        let painter = ui.painter();
+        if lit || response.hovered() {
+            painter.rect_filled(r, corners, lit_fill(lit, response.hovered(), &fade));
+        }
+        if i != 0 && i != n {
+            painter.line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));
+        }
+        let color = if lit { fade(theme::BG) } else if response.hovered() { Color32::WHITE } else { fade(theme::DIM) };
+        painter.text(r.center(), Align2::CENTER_CENTER, interval.to_string(), value_font(12.5), color);
+        if response.hovered() && !lit {
+            hover_outline(ui, r, corners);
+        }
+        if response.clicked() {
+            setter.begin_set_parameter(step);
+            setter.set_parameter(step, !lit);
+            setter.end_set_parameter(step);
+        }
+        x += cell;
     }
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
+}
 
-    // Humanize, Blend, Width, spaced by the same gap
-    let mut x = ruler_right + gap;
-    for ((label, param), w) in KNOBS.into_iter().zip(knob_params).zip(knob_ws) {
-        small_knob(ui, Pos2::new(x, mid), param, label, setter, dim);
-        x += w + gap;
+fn ordinal(n: usize) -> &'static str {
+    match n {
+        2 => "2nd",
+        3 => "3rd",
+        4 => "4th",
+        5 => "5th",
+        6 => "6th",
+        7 => "7th",
+        _ => "octave",
     }
 }
 
@@ -1029,17 +1111,21 @@ fn small_knob_width(ui: &egui::Ui, label: &str, value: &str) -> f32 {
     job.append(&label.to_uppercase(), 0.0, TextFormat { font_id: label_font(10.5), extra_letter_spacing: 1.2, ..Default::default() });
     let label_w = ui.fonts(|f| f.layout_job(job)).size().x;
     let value_w = ui.fonts(|f| f.layout_no_wrap(value.into(), value_font(13.0), theme::TEXT)).size().x;
-    26.0 + 9.0 + label_w.max(value_w)
+    SMALL_ARC + GT + label_w.max(value_w)
 }
 
-/// A small knob for the bar: a 26-unit arc at `left_mid`, its value and
-/// label beside it. Handled like the big knobs.
+/// A small knob's arc, across.
+const SMALL_ARC: f32 = 22.0;
+
+/// A small knob for the bar: its arc at `left_mid`, its value and label
+/// beside it. Handled like the big knobs.
 fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
-    let r = 13.0;
-    let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - 18.0), Vec2::new(92.0, 36.0));
+    let r = SMALL_ARC / 2.0;
+    let value_now = param.normalized_value_to_string(param.unmodulated_normalized_value(), true);
+    let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - H / 2.0), Vec2::new(small_knob_width(ui, label, &value_now), H));
     let id = ui.id().with(("small-knob", label));
     let hot = turn(ui, rect, id, param, setter);
-    let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + 5.0, left_mid.y - 19.0), Vec2::new(60.0, 18.0));
+    let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + GT - 4.0, left_mid.y - 17.0), Vec2::new(48.0, 16.0));
     let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min);
 
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
@@ -1056,9 +1142,9 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     }
     p.circle_filled(c, r - 6.0, fade(theme::KNOB_FACE));
     let a = start + span * v;
-    p.line_segment([c + Vec2::angled(a) * (r - 11.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
+    p.line_segment([c + Vec2::angled(a) * (r - 10.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
 
-    let x = left_mid.x + 2.0 * r + 9.0;
+    let x = left_mid.x + 2.0 * r + GT;
     if !typing {
         let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed with the bar: it shows the knob can be turned
@@ -1071,108 +1157,69 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
 
 // ---- the strip of knobs ------------------------------------------------------------------------
 
-/// Column widths, as in the design: Tuning, Tone, Dynamics, Output,
-/// Limiter. Output and Limiter end up equal, sized to fit the Limiter's
-/// title and on/off dot, with Tone taking up the difference (see
-/// [`column_widths`]).
-const COLUMNS: [f32; 5] = [239.0, 170.0, 241.0, 101.0, 101.0];
-
-/// The strip's column widths: Output and Limiter as wide as the Limiter's
-/// title and dot need, Tone giving or taking the difference.
-fn column_widths(ui: &egui::Ui) -> [f32; 5] {
-    let mut widths = COLUMNS;
-    let side = 14.0 + title_width(ui, "Limiter") + DOT_SPACE + 2.0 * DOT_R + DOT_SPACE;
-    widths[1] += widths[3] + widths[4] - 2.0 * side;
-    widths[3] = side;
-    widths[4] = side;
-    widths
-}
-
-/// The x of a knob centred in slot `i` of `n` across the column from
-/// `left` to `right`, as the strip spreads them.
-fn spread_x(left: f32, right: f32, n: usize, i: usize) -> f32 {
-    let pad = 14.0;
-    left + pad + (right - left - 2.0 * pad) * (i as f32 + 0.5) / n as f32
-}
-/// The Limiter's on/off dot: its radius, and the space on either side of it
-/// (to the title, and to the window's edge, so it lines up with the
-/// keyboard's right edge).
+/// The Limit and Harmony dots' radius.
 const DOT_R: f32 = 5.0;
-const DOT_SPACE: f32 = 16.0;
-const KNOB_W: f32 = 76.0;
-const KNOB_H: f32 = 96.0;
-const ROW_GAP: f32 = 10.0;
 
 fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter) {
-    let height = HEIGHT - BAR_H - (o.y - ui.max_rect().top());
-    let pad = 14.0;
-    let widths = column_widths(ui);
-    let mut x = o.x;
-    let mut columns = Vec::new();
+    let cols = columns(o.x);
+    let (top, bottom) = (o.y + grid::STRIP_Y, o.y + grid::BAR_LINE);
     {
         let p = ui.painter();
-        p.line_segment([o, o + Vec2::new(WIDTH, 0.0)], Stroke::new(1.0_f32, theme::LINE));
-        for (i, w) in widths.iter().enumerate() {
-            let rect = Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(*w, height));
-            if i + 1 < COLUMNS.len() {
-                p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
-            }
-            columns.push(rect);
-            x += w;
+        p.line_segment([Pos2::new(o.x, top), Pos2::new(o.x + WIDTH, top)], Stroke::new(1.0_f32, theme::LINE));
+        for c in &cols[..cols.len() - 1] {
+            p.line_segment([Pos2::new(c.right, top), Pos2::new(c.right, bottom)], Stroke::new(1.0_f32, theme::LINE));
         }
     }
-    let top = o.y + pad + 30.0; // under the titles
-    let row2 = top + KNOB_H + ROW_GAP;
-    // centres of n knobs spread over a column, or packed and centred
-    let spread = |col: Rect, n: usize, i: usize| spread_x(col.left(), col.right(), n, i);
-    let packed = |col: Rect, n: usize, i: usize| col.center().x + (i as f32 - (n as f32 - 1.0) / 2.0) * KNOB_W;
+    let (row1, row2) = (o.y + grid::ROW1, o.y + grid::ROW2);
+    let title_at = |c: Column| Pos2::new(c.left + G, o.y + grid::TITLE_Y);
+    // knobs sit in their column's slots, left to right
+    let at = |c: Column, i: usize, row: f32| Pos2::new(c.slot(i), row);
+    let [tuning, vibrato, tone, dynamics, output, limit] = cols;
 
-    // Tuning: two rows of three
-    let c = columns[0];
-    title(ui, "Tuning", Pos2::new(c.left() + pad, o.y + pad));
-    knob(ui, Pos2::new(spread(c, 3, 0), top), &params.amount, "Amount", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 1), top), &params.retune_ms, "Retune", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 2), top), &params.naturalness, "Natural", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 0), row2), &params.humanize, "Humanize", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 1), row2), &params.flex, "Flex", setter, false);
-    knob(ui, Pos2::new(spread(c, 3, 2), row2), &params.vibrato, "Vibrato", setter, false);
+    title(ui, "Tuning", title_at(tuning));
+    knob(ui, at(tuning, 0, row1), &params.amount, "Amount", setter, false);
+    knob(ui, at(tuning, 1, row1), &params.retune_ms, "Retune", setter, false);
+    knob(ui, at(tuning, 2, row1), &params.naturalness, "Natural", setter, false);
+    knob(ui, at(tuning, 0, row2), &params.humanize, "Humanize", setter, false);
+    knob(ui, at(tuning, 1, row2), &params.flex, "Flex", setter, false);
 
-    // Tone: Gate, Smooth; Consonants centred under them; its dot bypasses it
-    let c = columns[1];
-    let t = title(ui, "Tone", Pos2::new(c.left() + pad, o.y + pad));
-    let off = !module_dot(ui, c, t, &params.tone, setter, "Tone on", "Tone off: gate, smoothing and consonant level bypassed");
-    knob(ui, Pos2::new(spread(c, 2, 0), top), &params.gate, "Gate", setter, off);
-    knob(ui, Pos2::new(spread(c, 2, 1), top), &params.smooth, "Smooth", setter, off);
-    knob(ui, Pos2::new(c.center().x, row2), &params.consonants, "Consonants", setter, off);
+    // Vibrato: an added vibrato (its dot, Rate, Depth, Onset) and how much
+    // of the singer's own is kept
+    let t = title(ui, "Vibrato", title_at(vibrato));
+    let off = !module_dot(ui, vibrato, t, &params.vibrato_on, setter, "Vibrato on: added on top of the tuned pitch", "Vibrato off");
+    knob(ui, at(vibrato, 0, row1), &params.vibrato_rate, "Rate", setter, off);
+    knob(ui, at(vibrato, 1, row1), &params.vibrato_depth, "Depth", setter, off);
+    knob(ui, at(vibrato, 0, row2), &params.vibrato_onset, "Onset", setter, off);
+    knob(ui, at(vibrato, 1, row2), &params.vibrato, "Keep", setter, false);
 
-    // Dynamics: Thresh, Ratio above Attack, Release; its dot bypasses it
-    let c = columns[2];
-    let t = title(ui, "Dynamics", Pos2::new(c.left() + pad, o.y + pad));
-    let off = !module_dot(ui, c, t, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
-    knob(ui, Pos2::new(packed(c, 2, 0), top), &params.comp_threshold, "Thresh", setter, off);
-    knob(ui, Pos2::new(packed(c, 2, 1), top), &params.comp_ratio, "Ratio", setter, off);
-    knob(ui, Pos2::new(packed(c, 2, 0), row2), &params.comp_attack, "Attack", setter, off);
-    knob(ui, Pos2::new(packed(c, 2, 1), row2), &params.comp_release, "Release", setter, off);
+    let t = title(ui, "Tone", title_at(tone));
+    let off = !module_dot(ui, tone, t, &params.tone, setter, "Tone on", "Tone off: gate, smoothing and diction bypassed");
+    knob(ui, at(tone, 0, row1), &params.gate, "Gate", setter, off);
+    knob(ui, at(tone, 1, row1), &params.smooth, "Smooth", setter, off);
+    knob(ui, at(tone, 0, row2), &params.consonants, "Diction", setter, off);
 
-    // Output: Mix above Gain
-    let c = columns[3];
-    title(ui, "Output", Pos2::new(c.left() + pad, o.y + pad));
-    knob(ui, Pos2::new(c.center().x, top), &params.mix, "Mix", setter, false);
-    knob(ui, Pos2::new(c.center().x, row2), &params.output_gain, "Gain", setter, false);
+    let t = title(ui, "Dynamics", title_at(dynamics));
+    let off = !module_dot(ui, dynamics, t, &params.dynamics, setter, "Dynamics on", "Dynamics off: the compressor bypassed");
+    knob(ui, at(dynamics, 0, row1), &params.comp_threshold, "Thresh", setter, off);
+    knob(ui, at(dynamics, 1, row1), &params.comp_ratio, "Ratio", setter, off);
+    knob(ui, at(dynamics, 0, row2), &params.comp_attack, "Attack", setter, off);
+    knob(ui, at(dynamics, 1, row2), &params.comp_release, "Release", setter, off);
 
-    // Limiter: the title and its dot on one line, Ceiling below (dimmed when off)
-    let c = columns[4];
-    let t = title(ui, "Limiter", Pos2::new(c.left() + pad, o.y + pad));
-    let on = module_dot(ui, c, t, &params.limiter, setter, "Limiter on: peaks never pass the ceiling", "Limiter off");
-    knob(ui, Pos2::new(c.center().x, top), &params.ceiling, "Ceiling", setter, !on);
+    title(ui, "Output", title_at(output));
+    knob(ui, at(output, 0, row1), &params.mix, "Mix", setter, false);
+    knob(ui, at(output, 0, row2), &params.output_gain, "Gain", setter, false);
+
+    let t = title(ui, "Limit", title_at(limit));
+    let on = module_dot(ui, limit, t, &params.limiter, setter, "Limit on: peaks never pass the ceiling", "Limit off");
+    knob(ui, at(limit, 0, row1), &params.ceiling, "Ceiling", setter, !on);
 }
 
 /// A module's on/off dot at the right of column `c`, level with its title
-/// `t`, as far from the column's edge as the Limiter's. Returns whether the
-/// module is on.
-fn module_dot(ui: &mut egui::Ui, c: Rect, t: Rect, param: &BoolParam, setter: &ParamSetter, on_hint: &str, off_hint: &str) -> bool {
+/// `t`, G from the column's edge (measured from its glow). Returns whether
+/// the module is on.
+fn module_dot(ui: &mut egui::Ui, c: Column, t: Rect, param: &BoolParam, setter: &ParamSetter, on_hint: &str, off_hint: &str) -> bool {
     let on = param.value();
-    let dot = Pos2::new(c.right() - DOT_SPACE - DOT_R, t.center().y);
+    let dot = Pos2::new(c.right - G - grid::GLOW, t.center().y);
     let response = ui
         .interact(Rect::from_center_size(dot, Vec2::splat(18.0)), ui.id().with(("module-dot", param.name())), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
@@ -1190,11 +1237,11 @@ fn module_dot(ui: &mut egui::Ui, c: Rect, t: Rect, param: &BoolParam, setter: &P
 /// dragged up and down like a vertical slider (the arc only shows the
 /// value), shift-drag for fine steps, double-click for the default.
 fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, setter: &ParamSetter, dim: bool) {
-    let rect = Rect::from_min_size(Pos2::new(top_centre.x - KNOB_W / 2.0, top_centre.y), Vec2::new(KNOB_W, KNOB_H));
+    let rect = Rect::from_min_size(Pos2::new(top_centre.x - grid::K / 2.0, top_centre.y), Vec2::new(grid::K, grid::R));
     let id = ui.id().with(("knob", label));
     let hot = turn(ui, rect, id, param, setter);
-    // as wide as the knob itself, so the field never reaches a neighbour's value
-    let value = Rect::from_center_size(Pos2::new(top_centre.x, top_centre.y + 56.0 + 6.0 + 8.0), Vec2::new(56.0, 18.0));
+    // as wide as the slot's content, so the field never reaches a neighbour's value
+    let value = Rect::from_center_size(Pos2::new(top_centre.x, top_centre.y + grid::KNOB + 4.0), Vec2::new(grid::K - G - GT, 16.0));
     let typing = type_value(ui, value, id, param, setter, egui::Align::Center);
     paint_knob(ui, top_centre, param, label, dim, typing, hot);
 }
@@ -1303,7 +1350,7 @@ fn knob_label_color(hot: bool) -> Color32 {
 fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, dim: bool, typing: bool, hot: bool) {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let v = param.unmodulated_normalized_value();
-    let size = 56.0;
+    let size = grid::KNOB;
     let c = Pos2::new(top_centre.x, top_centre.y + size / 2.0);
     let r = size / 2.0 - 5.0;
     let start = std::f32::consts::PI * 0.75;
@@ -1317,15 +1364,15 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
     if v > 0.001 {
         p.add(Shape::line(arc(start, start + span * v), Stroke::new(4.0_f32, fade(theme::ACCENT))));
     }
-    p.circle_filled(c, r - 8.0, fade(theme::KNOB_FACE));
+    p.circle_filled(c, r - 7.0, fade(theme::KNOB_FACE));
     let a = start + span * v;
-    p.line_segment([c + Vec2::angled(a) * (r - 16.0), c + Vec2::angled(a) * (r - 9.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
+    p.line_segment([c + Vec2::angled(a) * (r - 14.0), c + Vec2::angled(a) * (r - 8.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
 
     if !typing {
         let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed (Ceiling with the Limiter off): the knob still turns
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        p.text(Pos2::new(top_centre.x, top_centre.y + size + 6.0), Align2::CENTER_TOP, value, value_font(13.0), color);
+        p.text(Pos2::new(top_centre.x, top_centre.y + size - 3.0), Align2::CENTER_TOP, value, value_font(13.0), color);
     }
     spaced(
         ui,
@@ -1333,7 +1380,7 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
         label_font(10.5),
         if hot { knob_label_color(true) } else { fade(knob_label_color(false)) },
         1.2,
-        Pos2::new(top_centre.x, top_centre.y + size + 21.0),
+        Pos2::new(top_centre.x, top_centre.y + size + 13.0),
         Align2::CENTER_TOP,
     );
 }

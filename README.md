@@ -57,18 +57,22 @@ memory, so restart the DAW to hear a new version.
   keyboard shows them. Let go and it goes back to the scale. In Ableton
   Live, set a MIDI track's *MIDI To* to the vocal track and choose Figaro.
 - **Harmony** (the bar along the bottom, switched with its dot). With
-  *Scale*, click the steps that get a voice: a 3rd, 5th, 6th or octave
-  below or above the sung note, following the scale. With *MIDI*, every
+  *Scale*, click the steps that get a voice: a 2nd up to an octave, below
+  or above the sung note, following the scale. With *MIDI*, every
   note held sings a voice (routed as for MIDI above), and the lead keeps
   to the scale; the voices stop when you let go, unless *Latch* is on,
-  which keeps the last chord until the next. *Blend* sets the lead against the voices, *Width* spreads
-  them left and right, *Humanize* makes them sound like several singers.
-  Up to four voices.
+  which keeps the last chord until the next. *Blend* sets the lead
+  against the voices, *Width* spreads them left and right, *Human* makes
+  them sound like several singers. Up to four voices.
 - **Tuning.** *Amount* is how much of the pitch error is corrected (100 %
-  is a hard snap); *Retune* how fast; *Natural*, *Humanize*, *Flex* and
-  *Vibrato* let more of the singer's own movement through.
-- **Tone, Dynamics, Output, Limiter** shape the sound after the tuning.
-  Tone, Dynamics and Limiter each have a dot that switches them off.
+  is a hard snap); *Retune* how fast; *Natural*, *Humanize* and *Flex* let
+  more of the singer's own movement through.
+- **Vibrato.** Its dot adds a vibrato of Figaro's own: *Rate* (how fast),
+  *Depth* (how wide) and *Onset* (how long a note is held before it
+  starts). *Keep* is how much of the singer's own vibrato survives.
+- **Tone, Dynamics, Output, Limit** shape the sound after the tuning
+  (*Diction* is the level of consonants and breaths). Vibrato, Tone,
+  Dynamics and Limit each have a dot that switches them off.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default. Click a knob's value to type one, and Enter to set it.
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;

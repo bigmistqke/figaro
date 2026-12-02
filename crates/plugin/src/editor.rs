@@ -976,8 +976,16 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             // selected as a switch's option is: solid accent, dark text
             p.rect_filled(cell, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
             p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
-            let color = if lit { theme::BG } else { theme::DIM };
-            p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), fade(color));
+            // on hover the number turns white, as a knob's value does (a lit
+            // step keeps its dark number on the blue)
+            let color = if lit {
+                fade(theme::BG)
+            } else if response.hovered() {
+                Color32::WHITE
+            } else {
+                fade(theme::DIM)
+            };
+            p.text(cell.center(), Align2::CENTER_CENTER, name, value_font(13.5), color);
             if response.hovered() {
                 hover_outline(ui, cell, 4);
             }

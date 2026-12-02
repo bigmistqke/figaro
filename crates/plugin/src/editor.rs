@@ -1424,22 +1424,28 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     p.line_segment([c + Vec2::angled(a) * (r - 10.0), c + Vec2::angled(a) * (r - 6.0)], Stroke::new(1.5_f32, fade(theme::TEXT)));
 
     let x = left_mid.x + 2.0 * r + GT;
-    let mut drawn = Rect::from_center_size(c, Vec2::splat(SMALL_ARC + SMALL_ARC_STROKE));
+    // the outline's extent takes the value's place as it's shown, typed
+    // into or not, so it keeps its size while a value is typed
+    let value = param.normalized_value_to_string(v, true);
+    let value_at = Align2::LEFT_TOP.anchor_size(Pos2::new(x, left_mid.y - 14.0), text_size(ui, &value, value_font(13.0)));
+    let drawn = Rect::from_center_size(c, Vec2::splat(SMALL_ARC + SMALL_ARC_STROKE)).union(value_at);
     if !typing {
-        let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed with the bar: it shows the knob can be turned
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        drawn = drawn.union(p.text(Pos2::new(x, left_mid.y - 14.0), Align2::LEFT_TOP, value, value_font(13.0), color));
-    } else {
-        drawn = drawn.union(value_rect);
+        p.text(value_at.min, Align2::LEFT_TOP, value, value_font(13.0), color);
     }
     let label_color = if hot { knob_label_color(true) } else { fade(knob_label_color(false)) };
     // the label as far under the value as a big knob's (16), the pair
     // centred on the bar
-    drawn = drawn.union(spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP));
+    let drawn = drawn.union(spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP));
     if focused {
         focus_outline(ui, drawn);
     }
+}
+
+/// The size of `text` in `font`, on one line.
+fn text_size(ui: &egui::Ui, text: &str, font: FontId) -> Vec2 {
+    ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, theme::TEXT).size())
 }
 
 /// Tab's outline around what a control draws (`drawn`), G clear of it.
@@ -1562,7 +1568,7 @@ fn knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &str, s
     let typing = type_value(ui, value, id, param, setter, egui::Align::Center, start);
     let drawn = paint_knob(ui, top_centre, param, label, dim, typing, hot);
     if focused {
-        focus_outline(ui, if typing { drawn.union(value) } else { drawn });
+        focus_outline(ui, drawn);
     }
 }
 
@@ -1646,7 +1652,8 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
         egui::Align::Center => rect.translate(Vec2::new(-unit_w / 2.0, 0.0)),
         _ => rect,
     };
-    ui.painter().rect_filled(rect.union(field), 2.0, ui.visuals().extreme_bg_color);
+    // its background, filled in once the text's extent is known (below)
+    let background = ui.painter().add(Shape::Noop);
     // the selection a deeper blue, under the light text, so it stays
     // readable (the menus' solid accent would wash the text out)
     let output = ui
@@ -1667,7 +1674,11 @@ fn type_value<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, 
     // a unit with a space before it (" ms") keeps the caret in that space;
     // one without ("%") goes after the caret
     let unit_x = if unit.starts_with(' ') { text_end } else { text_end + 3.0 };
-    ui.painter().text(Pos2::new(unit_x, rect.center().y), Align2::LEFT_CENTER, unit, font.clone(), theme::DIM);
+    // on the typed text's line, its top where the field put the text
+    ui.painter().text(Pos2::new(unit_x, output.galley_pos.y), Align2::LEFT_TOP, unit, font.clone(), theme::DIM);
+    // behind the number and unit only, a margin either side
+    let behind = Rect::from_min_max(Pos2::new(output.galley_pos.x - 4.0, rect.top()), Pos2::new(unit_x + unit_w + 4.0, rect.bottom()));
+    ui.painter().set(background, Shape::rect_filled(behind, 2.0, ui.visuals().extreme_bg_color));
     let response = output.response;
     if response.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -1751,12 +1762,14 @@ fn paint_knob<P: Param>(ui: &mut egui::Ui, top_centre: Pos2, param: &P, label: &
     let a = start + span * v;
     p.line_segment([c + Vec2::angled(a) * (r - 14.0), c + Vec2::angled(a) * (r - 8.0)], Stroke::new(2.0_f32, fade(theme::TEXT)));
 
-    let mut drawn = Rect::from_center_size(c, Vec2::splat(2.0 * r + 4.0));
+    // the value's place as it's shown, typed into or not (see small_knob)
+    let value = param.normalized_value_to_string(v, true);
+    let value_at = Align2::CENTER_TOP.anchor_size(Pos2::new(top_centre.x, top_centre.y + size - 3.0), text_size(ui, &value, value_font(13.0)));
+    let drawn = Rect::from_center_size(c, Vec2::splat(2.0 * r + 4.0)).union(value_at);
     if !typing {
-        let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed (Ceiling with the Limiter off): the knob still turns
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        drawn = drawn.union(p.text(Pos2::new(top_centre.x, top_centre.y + size - 3.0), Align2::CENTER_TOP, value, value_font(13.0), color));
+        p.text(value_at.min, Align2::LEFT_TOP, value, value_font(13.0), color);
     }
     drawn.union(spaced(
         ui,

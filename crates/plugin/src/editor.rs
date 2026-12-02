@@ -1125,7 +1125,7 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
     let rect = Rect::from_min_size(Pos2::new(left_mid.x, left_mid.y - H / 2.0), Vec2::new(small_knob_width(ui, label, &value_now), H));
     let id = ui.id().with(("small-knob", label));
     let hot = turn(ui, rect, id, param, setter);
-    let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + GT - 4.0, left_mid.y - 17.0), Vec2::new(48.0, 16.0));
+    let value_rect = Rect::from_min_size(Pos2::new(left_mid.x + 2.0 * r + GT - 4.0, left_mid.y - 15.0), Vec2::new(48.0, 16.0));
     let typing = type_value(ui, value_rect, id, param, setter, egui::Align::Min);
 
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
@@ -1149,9 +1149,11 @@ fn small_knob<P: Param>(ui: &mut egui::Ui, left_mid: Pos2, param: &P, label: &st
         let value = param.normalized_value_to_string(v, true);
         // hover isn't dimmed with the bar: it shows the knob can be turned
         let color = if hot { knob_value_color(true) } else { fade(knob_value_color(false)) };
-        p.text(Pos2::new(x, left_mid.y - 1.0), Align2::LEFT_BOTTOM, value, value_font(13.0), color);
+        p.text(Pos2::new(x, left_mid.y - 14.0), Align2::LEFT_TOP, value, value_font(13.0), color);
     }
     let label_color = if hot { knob_label_color(true) } else { fade(knob_label_color(false)) };
+    // the label as far under the value as a big knob's (16), the pair
+    // centred on the bar
     spaced(ui, &label.to_uppercase(), label_font(10.5), label_color, 1.2, Pos2::new(x, left_mid.y + 2.0), Align2::LEFT_TOP);
 }
 

@@ -890,6 +890,15 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         Rect::from_min_size(Pos2::new(boundary - black_w / 2.0, area.top()), Vec2::new(black_w, area.height() * 0.58))
     };
     let sung_class = (sung >= 0).then(|| sung.rem_euclid(12) as usize);
+    // With Harmony on, Blend moves level from the lead to the voices (as the
+    // engine does: both full at 50 %, the lead silent at 100 %, the voices
+    // at 0 %): the sung key's blue and the voices' stripes fade with them.
+    let (lead, choir) = if params.harmony.value() {
+        let b = params.blend.value().clamp(0.0, 1.0);
+        ((2.0 * (1.0 - b)).min(1.0), (2.0 * b).min(1.0))
+    } else {
+        (1.0, 1.0)
+    };
 
     // which key the pointer is on: black keys sit on top
     let sense = if midi != 0 { Sense::hover() } else { Sense::click() };
@@ -926,8 +935,14 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let (base, k) = if black { (theme::BLACK_KEY, 0.30) } else { (theme::WHITE_KEY, 0.22) };
         // the key being sung: a brighter blue than the rest of the scale;
         // a harmony voice's: striped in that blue (below)
+        // how blue a key at `level` is: the sung key's blue at full level,
+        // fading to a scale key's tint (or the bare key's) at none
+        let blue = |level: f32| {
+            let floor = if on { k } else { 0.0 };
+            mix(theme::ACCENT, base, floor + (0.62 - floor) * level)
+        };
         let fill = if sung {
-            mix(theme::ACCENT, base, 0.62)
+            blue(lead)
         } else if on {
             mix(theme::ACCENT, base, k)
         } else {
@@ -937,7 +952,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         let corners = egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 };
         p.rect_filled(rect, corners, fill);
         // a harmony voice: stripes in the sung key's blue
-        let voice_blue = mix(theme::ACCENT, base, 0.62);
+        let voice_blue = blue(choir);
         if voice {
             stripes(p, rect, 5.0, voice_blue);
         }
@@ -954,17 +969,21 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if n == root {
             p.circle_filled(Pos2::new(rect.center().x, rect.top() + 12.0), 3.5, theme::ACCENT);
         }
-        let label = if hit == Some(n) && midi == 0 {
-            // under the pointer: white, as other hovered text
-            Color32::WHITE
-        } else if sung || voice {
-            mix(theme::ACCENT, Color32::WHITE, 0.25)
-        } else if on {
+        let rest = if on {
             theme::ACCENT
         } else if black {
             Color32::from_rgb(0x4a, 0x4e, 0x56)
         } else {
             Color32::from_rgb(0x5a, 0x5f, 0x68)
+        };
+        let label = if hit == Some(n) && midi == 0 {
+            // under the pointer: white, as other hovered text
+            Color32::WHITE
+        } else if sung || voice {
+            // brighter, by as much as the lead or the voices are heard
+            mix(mix(theme::ACCENT, Color32::WHITE, 0.25), rest, if sung { lead } else { choir })
+        } else {
+            rest
         };
         if voice {
             // the name on a disc of the stripes' blue, so they don't run through it

@@ -247,7 +247,31 @@ fn install_fonts(ctx: &egui::Context) {
 /// Hover on anything clickable but a knob or a key: a 1-unit outline in
 /// white with a touch of the accent (the keys' is 2 units).
 fn hover_outline(ui: &egui::Ui, rect: Rect, corners: impl Into<egui::CornerRadius>) {
-    ui.painter().rect_stroke(rect, corners, Stroke::new(1.0_f32, hover_color()), StrokeKind::Inside);
+    ui.painter().rect_stroke(snap(ui, rect), corners, Stroke::new(hairline(ui), hover_color()), StrokeKind::Inside);
+}
+
+/// Screen pixels per design unit.
+fn pixels(ui: &egui::Ui) -> f32 {
+    ui.ctx().pixels_per_point() * SCALE
+}
+
+/// A 1-unit line's width, rounded to whole screen pixels: a unit is 1.5
+/// pixels on a Retina screen, and a line that covers half a pixel on one
+/// side looks brighter there than on the other.
+fn hairline(ui: &egui::Ui) -> f32 {
+    let px = pixels(ui);
+    px.round().max(1.0) / px
+}
+
+/// `x` on the nearest screen pixel's edge.
+fn snap_x(ui: &egui::Ui, x: f32) -> f32 {
+    let px = pixels(ui);
+    (x * px).round() / px
+}
+
+/// `rect` with its edges on screen pixels.
+fn snap(ui: &egui::Ui, rect: Rect) -> Rect {
+    Rect::from_min_max(Pos2::new(snap_x(ui, rect.left()), snap_x(ui, rect.top())), Pos2::new(snap_x(ui, rect.right()), snap_x(ui, rect.bottom())))
 }
 
 fn hover_color() -> Color32 {
@@ -1031,13 +1055,17 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
     let p = ui.painter();
     p.rect_filled(rect, 4.0, fade(theme::FIELD));
     let mut x = rect.left();
+    // the hovered step's outline, drawn over the bar's border
+    let mut hovered = None;
     for (i, step) in steps.into_iter().enumerate() {
         if i == n {
-            let stem = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(STEM, rect.height()));
+            let stem = snap(ui, Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(STEM, rect.height())));
             ui.painter().rect_filled(stem, 0.0, fade(mix(theme::ACCENT, theme::WHITE_KEY, 0.62)));
             x += STEM;
         }
-        let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(cell, rect.height()));
+        // each cell's edges on screen pixels, so outlines and dividers are
+        // as sharp on both sides
+        let r = snap(ui, Rect::from_min_max(Pos2::new(x, rect.top()), Pos2::new(x + cell, rect.bottom())));
         let lit = step.value();
         let below = i < n;
         let interval = if below { n - i } else { i - n + 1 } + 1; // 8 … 2 | 2 … 8
@@ -1064,12 +1092,14 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             painter.rect_filled(r, corners, lit_fill(lit, response.hovered(), &fade));
         }
         if i != 0 && i != n {
-            painter.line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, fade(theme::LINE)));
+            let w = hairline(ui);
+            let line = Rect::from_min_max(Pos2::new(r.left(), r.top()), Pos2::new(r.left() + w, r.bottom()));
+            painter.rect_filled(line, 0.0, fade(theme::LINE));
         }
         let color = if lit { fade(theme::BG) } else if response.hovered() { Color32::WHITE } else { fade(theme::DIM) };
         painter.text(r.center(), Align2::CENTER_CENTER, interval.to_string(), value_font(12.5), color);
         if response.hovered() && !lit {
-            hover_outline(ui, r, corners);
+            hovered = Some((r, corners));
         }
         if response.clicked() {
             setter.begin_set_parameter(step);
@@ -1078,7 +1108,10 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
         }
         x += cell;
     }
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
+    ui.painter().rect_stroke(snap(ui, rect), 4.0, Stroke::new(hairline(ui), fade(theme::LINE)), StrokeKind::Inside);
+    if let Some((r, corners)) = hovered {
+        hover_outline(ui, r, corners);
+    }
 }
 
 fn ordinal(n: usize) -> &'static str {

@@ -481,6 +481,17 @@ fn paint_dot(ui: &egui::Ui, dot: Pos2, on: bool, hovered: bool) {
     }
 }
 
+/// A toggle's fill (Latch, a harmony step): dark when off, the accent when
+/// on, and white while a lit one is hovered (a white outline on the light
+/// blue barely shows, as with the dots).
+fn lit_fill(lit: bool, hovered: bool, fade: impl Fn(Color32) -> Color32) -> Color32 {
+    match (lit, hovered) {
+        (true, true) => hover_color(),
+        (true, false) => fade(theme::ACCENT),
+        (false, _) => fade(theme::FIELD),
+    }
+}
+
 /// A small boxed button, the header's style.
 fn button(ui: &mut egui::Ui, rect: Rect, text: &str, id: &str) -> egui::Response {
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -930,7 +941,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(tip("Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release."));
         let p = ui.painter();
-        p.rect_filled(latch, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
+        p.rect_filled(latch, 4.0, lit_fill(lit, response.hovered(), fade));
         p.rect_stroke(latch, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
         if response.hovered() {
             hover_outline(ui, latch, 4);
@@ -973,7 +984,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
                 .on_hover_text(tip(HINTS[i]));
             let p = ui.painter();
             // selected as a switch's option is: solid accent, dark text
-            p.rect_filled(cell, 4.0, fade(if lit { theme::ACCENT } else { theme::FIELD }));
+            p.rect_filled(cell, 4.0, lit_fill(lit, response.hovered(), fade));
             p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, fade(if lit { theme::ACCENT } else { theme::LINE })), StrokeKind::Inside);
             // on hover the number turns white, as a knob's value does (a lit
             // step keeps its dark number on the blue)

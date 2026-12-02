@@ -72,16 +72,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      # The release's notes are this version's section of CHANGELOG.md
-      # (from "## 0.3.0" to the next "## "). No section, no release.
+      # The release's notes: the README's screenshot as it is at this tag,
+      # then this version's section of CHANGELOG.md (from "## 0.3.0" to
+      # the next "## "). No section, no release.
       - name: Notes from CHANGELOG.md
         run: |
           version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" '/^## / { on = ($2 == v); next } on' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
+          awk -v v="$version" '/^## / { on = ($2 == v); next } on' CHANGELOG.md > changes.md
+          if ! grep -q '[^[:space:]]' changes.md; then
             echo "::error::CHANGELOG.md has no section '## $version'"
             exit 1
           fi
+          # shown at half its pixel size, as in the README
+          width=$(( $(file docs/figaro.png | sed -E 's/.*PNG image data, ([0-9]+) x.*/\1/') / 2 ))
+          image="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/docs/figaro.png"
+          { echo "<img src=\"$image\" alt=\"Figaro $version's window\" width=\"$width\">"; echo; cat changes.md; } > notes.md
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true

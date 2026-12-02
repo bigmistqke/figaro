@@ -90,13 +90,15 @@ pub fn step_from(note: i32, step: Step, key: u8, scale: Scale) -> i32 {
     }
 }
 
-/// The voices' notes for a lead on `lead`: up to [`MAX_VOICES`], lowest first.
+/// The voices' notes for a lead on `lead`: up to [`MAX_VOICES`], lowest
+/// first. A held MIDI note the lead is singing gets no voice: it would only
+/// double the lead (it comes back once the lead moves off it).
 pub fn voice_notes(h: &Harmony, lead: i32, key: u8, scale: Scale) -> ([i32; MAX_VOICES], usize) {
     let mut notes = [0; MAX_VOICES];
     let mut n = 0;
     if h.midi != 0 {
         for note in 0..128 {
-            if h.midi & (1 << note) != 0 && n < MAX_VOICES {
+            if h.midi & (1 << note) != 0 && note != lead && n < MAX_VOICES {
                 notes[n] = note;
                 n += 1;
             }
@@ -234,5 +236,16 @@ mod tests {
         let h = Harmony { midi: (1 << 50) | (1 << 72), ..h };
         let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);
         assert_eq!(&notes[..n], &[50, 72]);
+    }
+
+    #[test]
+    fn a_held_note_the_lead_sings_gets_no_voice() {
+        // C4 and E4 held, the lead on C4: only E4 sings; C5 would (another octave)
+        let h = Harmony { midi: (1 << 60) | (1 << 64), ..Default::default() };
+        let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);
+        assert_eq!(&notes[..n], &[64]);
+        let h = Harmony { midi: (1 << 72) | (1 << 64), ..Default::default() };
+        let (notes, n) = voice_notes(&h, 60, 0, Scale::Major);
+        assert_eq!(&notes[..n], &[64, 72]);
     }
 }

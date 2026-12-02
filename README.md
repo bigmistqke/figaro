@@ -78,6 +78,11 @@ memory, so restart the DAW to hear a new version.
   either to switch the module on or off.
 - Knobs are dragged up and down; shift-drag for fine steps, double-click
   for the default. Click a knob's value to type one, and Enter to set it.
+- **Menus and the keyboard.** In an open menu, type to find an entry (the
+  letters in order: `hrd` finds Hard tune; `fs` finds F#), ↑ ↓ to move,
+  Enter to pick, Esc to close. The arrow keys step the menu under the
+  pointer. Tab moves between the menus and the Voices box; type on one to
+  search it, or Enter to open it.
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;
   like *Quality* (next to Mode in Vocoder mode), no preset changes it.
 

@@ -13,6 +13,15 @@ What changed in each version, in plain words. The newest is on top.
   so you can see they're chosen but muted. Click the number to pick from
   a list, or, with the pointer on the box, press a key from 1 to 8 (the
   arrow keys step it up and down).
+- **Use the menus from the keyboard.** In an open menu (Preset, Key,
+  Scale, Quality, Mode, or Scale/MIDI next to Harmony), type to find an
+  entry: what you type shows in the menu's box, and the letters only need
+  to come in order, so `hrd` finds Hard tune. In Key, `fs` and `gb` both
+  find F#. The up and down arrows move, Enter picks, Esc closes. With the
+  pointer on a closed menu, the arrow keys step it to the next entry.
+  Tab moves between the menus and the Voices box: on one, start typing
+  to search it, or press Enter to open it. In the ··· menu, type a
+  Lookahead in ms on its box and press Enter.
 
 ### Changed
 

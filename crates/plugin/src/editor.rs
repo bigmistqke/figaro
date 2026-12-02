@@ -6,6 +6,8 @@
 //! Every change goes through the host (begin, set, end), so it is recorded,
 //! undoable and automatable like any edit made in the host.
 
+mod keys;
+
 use crate::presets::{self, Group, Preset};
 use crate::{FigaroParams, ModeParam, ScaleParam};
 use figaro_dsp::{Scale, MAX_LOOKAHEAD_MS};
@@ -336,6 +338,7 @@ pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU
             // The sung note moves while the window is open: keep it fresh.
             ctx.request_repaint_after(Duration::from_millis(33));
             scaled(ctx, egui::LayerId::background());
+            keys::begin_frame(ctx);
             egui::CentralPanel::default().frame(egui::Frame::default().fill(theme::BG)).show(ctx, |ui| {
                 let origin = ui.max_rect().min;
                 // the panel only knows the window's size in points: draw the
@@ -395,9 +398,15 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         Some(i) => format!("{}{}", state.presets[i].name, if changed { " *" } else { "" }),
         None => "(none)".into(),
     };
-    ui.painter().text(name.center(), Align2::CENTER_CENTER, shown, value_font(13.5), theme::TEXT);
+    // a name typed into the open list shows here, in its place
+    let (shown, typed) = keys::box_text(ui, ui.id().with("preset-list"), &shown);
+    let at = ui.painter().text(name.center(), Align2::CENTER_CENTER, shown, value_font(13.5), if typed { Color32::WHITE } else { theme::TEXT });
+    if typed {
+        keys::caret(ui, at);
+    }
 
     let mut pick = None;
+    let preset_focused = keys::focusable(ui, ui.id().with("preset-box"), preset);
     let step = |by: isize| -> Option<usize> {
         let n = state.presets.len() as isize;
         (n > 0).then(|| match current {
@@ -426,16 +435,24 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         }
     }
     let list_id = ui.id().with("preset-list");
-    if name_response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(list_id));
+    let hot = prev_response.hovered() || name_response.hovered() || next_response.hovered() || preset_focused;
+    let (by, open) = keys::closed_keys(ui, hot, preset_focused);
+    if by != 0 {
+        pick = step(by as isize);
+    }
+    if name_response.clicked() || open.is_some() {
+        keys::toggle_list(ui, list_id, open.unwrap_or_default());
     }
     let mut delete = None;
+    let names: Vec<&str> = state.presets.iter().map(|p| p.name.as_str()).collect();
     popup(ui.ctx(), list_id, preset, preset.width(), true, |ui| {
-        for (i, p) in state.presets.iter().enumerate() {
-            let text = egui::RichText::new(&p.name).font(value_font(13.5));
-            if ui.selectable_label(current == Some(i), text).clicked() {
-                pick = Some(i);
-            }
+        let (picked, filtered) = keys::list_rows(ui, list_id, &names, current, false);
+        if picked.is_some() {
+            pick = picked;
+        }
+        // the actions, while no name is being typed
+        if filtered {
+            return;
         }
         ui.separator();
         if let Some(i) = current.filter(|&i| !state.presets[i].builtin) {
@@ -500,10 +517,16 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
                 let hint = "How far ahead the pitch is read: sets the plugin's latency. In no preset.";
                 menu_label(ui, "Lookahead", hint);
                 let ms = params.lookahead.value();
-                let by = stepper(ui, &format!("{ms:.0} ms"), "lookahead", hint);
-                if by != 0.0 {
+                let hint = "How far ahead the pitch is read: sets the plugin's latency. In no preset. Type a number of ms and press Enter.";
+                let (by, rect) = stepper(ui, &format!("{ms:.0} ms"), "lookahead", hint);
+                // the arrows step it; a number typed on the box sets it
+                let wanted = match typed_number(ui, rect, "lookahead", " ms", 2) {
+                    Some(v) => Some(v as f32),
+                    None => (by != 0.0).then_some(ms + by),
+                };
+                if let Some(v) = wanted.map(|v| v.clamp(0.0, MAX_LOOKAHEAD_MS)).filter(|&v| v != ms) {
                     setter.begin_set_parameter(&params.lookahead);
-                    setter.set_parameter(&params.lookahead, (ms + by).clamp(0.0, MAX_LOOKAHEAD_MS));
+                    setter.set_parameter(&params.lookahead, v);
                     setter.end_set_parameter(&params.lookahead);
                 }
                 ui.end_row();
@@ -531,10 +554,53 @@ fn menu_label(ui: &mut egui::Ui, text: &str, hint: &str) {
 const MENU_CONTROL_W: f32 = 168.0;
 
 /// ◀ value ▶ in a box, in a menu's column; returns -1 or 1 when an arrow
-/// is clicked, else 0.
-fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> f32 {
+/// is clicked, else 0, and the box.
+fn stepper(ui: &mut egui::Ui, text: &str, id: &str, hint: &str) -> (f32, Rect) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
-    stepper_at(ui, rect, text, value_font(12.5), id, hint, |c| c)
+    (stepper_at(ui, rect, text, value_font(12.5), id, hint, |c| c), rect)
+}
+
+/// A number typed into stepper box `rect` while the pointer is on it,
+/// shown in place of its value (`unit` after it): Enter returns it, Esc or
+/// leaving the box drops it. Digits only, at most `digits` of them.
+fn typed_number(ui: &egui::Ui, rect: Rect, id: &str, unit: &str, digits: usize) -> Option<u32> {
+    let id = ui.id().with((id, "typed"));
+    let mut typed: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut done = None;
+    if ui.rect_contains_pointer(rect) && !keys::typing(ui.ctx()) {
+        ui.input(|i| {
+            for e in &i.events {
+                match e {
+                    egui::Event::Text(t) => {
+                        typed.extend(t.chars().filter(char::is_ascii_digit));
+                        typed.truncate(digits);
+                    }
+                    egui::Event::Key { key: egui::Key::Backspace, pressed: true, .. } => {
+                        typed.pop();
+                    }
+                    egui::Event::Key { key: egui::Key::Enter, pressed: true, .. } => done = typed.parse().ok(),
+                    egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => typed.clear(),
+                    _ => {}
+                }
+            }
+        });
+    } else {
+        typed.clear();
+    }
+    if done.is_some() {
+        typed.clear();
+    }
+    if !typed.is_empty() {
+        // over the value, between the arrows
+        let arrow_w = (rect.width() / 3.0).min(26.0);
+        let middle = rect.shrink2(Vec2::new(arrow_w, 1.0));
+        ui.painter().rect_filled(middle, 0.0, theme::FIELD);
+        let at = ui.painter().text(middle.center(), Align2::CENTER_CENTER, format!("{typed}{unit}"), value_font(12.5), Color32::WHITE);
+        let typed_w = ui.fonts(|f| f.layout_no_wrap(typed.clone(), value_font(12.5), Color32::WHITE).size().x);
+        keys::caret(ui, Rect::from_min_size(at.min, Vec2::new(typed_w, at.height())));
+    }
+    ui.data_mut(|d| d.insert_temp(id, typed));
+    done
 }
 
 /// ◀ value ▶ in `rect`, the arrows at most 26 wide (a third of a narrow
@@ -843,29 +909,39 @@ fn fit(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> String {
 fn select_faded(ui: &mut egui::Ui, rect: Rect, shown: &str, options: &[&str], current: Option<usize>, id: &str, dim: bool) -> Option<usize> {
     let fade = |c: Color32| if dim { c.gamma_multiply(0.35) } else { c };
     let response = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let popup_id = ui.id().with(id).with("popup");
+    // what's typed into the open list shows here, in place of the value
+    let (shown, typed) = keys::box_text(ui, popup_id, shown);
     let p = ui.painter();
     p.rect_filled(rect, 4.0, fade(theme::FIELD));
     p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, fade(theme::LINE)), StrokeKind::Inside);
     // on hover the text turns white, at full strength even when faded:
     // the menu still opens
-    let text = if response.hovered() { Color32::WHITE } else { fade(theme::TEXT) };
-    let shown = fit(ui, shown, value_font(13.5), rect.width() - SELECT_PAD_LEFT - SELECT_PAD_RIGHT);
+    let text = if response.hovered() || typed { Color32::WHITE } else { fade(theme::TEXT) };
+    let shown = fit(ui, &shown, value_font(13.5), rect.width() - SELECT_PAD_LEFT - SELECT_PAD_RIGHT);
     let p = ui.painter();
-    p.text(Pos2::new(rect.left() + SELECT_PAD_LEFT, rect.center().y), Align2::LEFT_CENTER, shown, value_font(13.5), text);
+    let at = p.text(Pos2::new(rect.left() + SELECT_PAD_LEFT, rect.center().y), Align2::LEFT_CENTER, shown, value_font(13.5), text);
+    if typed {
+        keys::caret(ui, at);
+    }
     triangle(ui, Pos2::new(rect.right() - 14.0, rect.center().y), 3.5, Dir::Down, fade(theme::DIM));
     if response.hovered() {
         hover_outline(ui, rect, 4);
     }
-    let popup_id = ui.id().with(id).with("popup");
-    if response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    // Tab's outline over the box, as the pointer's
+    let focused = keys::focusable(ui, ui.id().with(id), rect);
+    let (by, open) = keys::closed_keys(ui, response.hovered() || focused, focused);
+    if response.clicked() || open.is_some() {
+        keys::toggle_list(ui, popup_id, open.unwrap_or_default());
     }
-    let mut picked = None;
+    // the arrows step through the entries, stopping at the ends
+    let mut picked = (by != 0)
+        .then(|| current.map_or(0, |c| (c as i32 + by).clamp(0, options.len() as i32 - 1) as usize))
+        .filter(|&i| Some(i) != current);
     popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
-        for (i, o) in options.iter().enumerate() {
-            if ui.selectable_label(current == Some(i), egui::RichText::new(*o).font(value_font(13.5))).clicked() {
-                picked = Some(i);
-            }
+        // the Key menu finds notes as they're said: fs, gb
+        if let (Some(i), _) = keys::list_rows(ui, popup_id, options, current, id == "key-menu") {
+            picked = Some(i);
         }
     });
     picked
@@ -1125,14 +1201,17 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 }
 
 /// The Voices box: ◀ n ▶. The arrows step it; the number opens a list of
-/// every choice. With the pointer on the box or its list open, the keys 1
-/// to 8 choose directly and the arrow keys step.
+/// every choice. With the pointer on the box, Tab on it or its list open,
+/// the keys 1 to 8 choose directly (a number has nothing to filter) and
+/// the arrow keys step it as through its list: → ↓ up, ← ↑ down. Enter
+/// opens the list when Tab is on it.
 fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSetter, fade: impl Fn(Color32) -> Color32) {
     let param = &params.harmony_voices;
     let max = figaro_dsp::harmony::MAX_VOICES as i32;
     let n = param.value();
     let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet. Keys 1-8 choose, arrows step.";
     let by = stepper_at(ui, rect, &n.to_string(), value_font(13.5), "harmony-voices", hint, &fade);
+    let focused = keys::focusable(ui, ui.id().with("harmony-voices-box"), rect);
     let mut wanted = (by != 0.0).then(|| n + by as i32);
 
     // the number, between the arrows: a list of every choice
@@ -1147,8 +1226,9 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
         ui.painter().text(number.center(), Align2::CENTER_CENTER, n.to_string(), value_font(13.5), Color32::WHITE);
     }
     let popup_id = ui.id().with("harmony-voices-popup");
-    if response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    let open_key = focused && !ui.memory(|m| m.any_popup_open()) && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+    if response.clicked() || open_key {
+        keys::toggle_list(ui, popup_id, String::new());
     }
     popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
         for v in 1..=max {
@@ -1161,18 +1241,21 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
     // keys, while the pointer is on the box or its list is open
     let open = ui.memory(|m| m.is_popup_open(popup_id));
     let on_box = ui.rect_contains_pointer(rect);
-    if (on_box || open) && !ui.ctx().wants_keyboard_input() {
+    if (on_box || open || focused) && !keys::typing(ui.ctx()) {
         ui.input(|i| {
             for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8].into_iter().enumerate() {
                 if i.key_pressed(key) && (k as i32) < max {
                     wanted = Some(k as i32 + 1);
                 }
             }
-            if i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowRight) {
+            if i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowRight) {
                 wanted = Some(n + 1);
             }
-            if i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowLeft) {
+            if i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowLeft) {
                 wanted = Some(n - 1);
+            }
+            if open && i.key_pressed(egui::Key::Escape) {
+                wanted = Some(n);
             }
         });
         if open && wanted.is_some() {

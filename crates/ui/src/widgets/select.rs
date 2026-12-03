@@ -209,7 +209,7 @@ impl<'a> Select<'a> {
 
         let (options, current, query) = (self.options, self.current, self.query);
         let mut extra = self.extra;
-        popup(ui.ctx(), popup_id, rect, rect.width(), true, |ui| {
+        popup(ui.ctx(), popup_id, id, rect, rect.width(), true, |ui| {
             let (chosen, filtered) = list_rows(ui, popup_id, options, current, query);
             if chosen.is_some() {
                 picked = chosen;

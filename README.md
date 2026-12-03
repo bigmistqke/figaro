@@ -80,9 +80,12 @@ memory, so restart the DAW to hear a new version.
   for the default. Click a knob's value to type one, and Enter to set it.
 - **The keyboard.** In an open menu, type to find an entry (the letters
   in order: `hrd` finds Hard tune; `fs` finds F#), ↑ ↓ to move, Enter to
-  pick, Esc to close. Tab and Shift-Tab move through the menus, the
-  Voices box and the knobs. On a menu, type to search it or Enter to open
-  it; on a knob, type a number or Enter to type its value. The arrow keys
+  pick, Esc to close. Tab and Shift-Tab reach every control: the top of
+  the window, then one module at a time, then the Harmony bar. On a menu,
+  type to search it or Enter to open it; on a button, switch, key or
+  step, Enter or Space presses it; on a knob, type a number or Enter to
+  type its value. Esc closes the ··· menu or the Save dialog and returns
+  you to its button. The arrow keys
   step the menu or turn the knob that Tab is on or the pointer is over
   (Shift for fine steps on a knob).
 - The **···** menu holds *Lookahead*, which sets the plugin's latency;

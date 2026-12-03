@@ -9,9 +9,16 @@ use nih_plug_egui::egui::{self, Align2, Pos2, Rect, Vec2};
 /// anchor's left edge on the left half, its right edge on the right half,
 /// and above the anchor in the lower half, so the window's edges don't cut
 /// it off. It closes on a click outside it, or, with `close_on_click`, on
-/// any click. Open it with `toggle_popup(id)` (or [`crate::toggle_list`]).
-pub fn popup(ctx: &egui::Context, id: egui::Id, anchor: Rect, min_width: f32, close_on_click: bool, add: impl FnOnce(&mut egui::Ui)) {
+/// any click. Esc closes it and gives Tab's focus to `opener`, the
+/// control that opened it. Open it with `toggle_popup(id)` (or
+/// [`crate::toggle_list`]).
+pub fn popup(ctx: &egui::Context, id: egui::Id, opener: egui::Id, anchor: Rect, min_width: f32, close_on_click: bool, add: impl FnOnce(&mut egui::Ui)) {
     if !ctx.memory(|m| m.is_popup_open(id)) {
+        return;
+    }
+    if crate::focus::escaped(ctx) {
+        ctx.memory_mut(|m| m.close_popup());
+        crate::focus::focus_on(ctx, opener);
         return;
     }
     let window = Window::of(ctx);

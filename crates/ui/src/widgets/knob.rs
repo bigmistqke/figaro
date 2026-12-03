@@ -4,7 +4,7 @@
 use super::value::value_field;
 use crate::focus::{number, Stop};
 use crate::look::{label_font, value_font, Theme};
-use crate::paint::{focus_outline, spaced, text_size};
+use crate::paint::{focus_outline, hover_outline, spaced, text_size};
 use crate::set_normalized;
 use nih_plug::prelude::{Param, ParamSetter};
 use nih_plug_egui::egui::{self, Align2, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, Vec2};
@@ -164,7 +164,14 @@ impl<'a, P: Param> Knob<'a, P> {
         let label = spaced(ui, &self.label.to_uppercase(), label_font(10.5), label_color, 1.2, l.label.0, l.label.1);
         if stop.focused {
             let dial = Rect::from_center_size(c, Vec2::splat(2.0 * l.r + l.stroke));
-            focus_outline(ui, dial.union(value_at).union(label));
+            let drawn = dial.union(value_at).union(label);
+            if self.small {
+                // in a row of boxes: a gap clear at the sides, but only just
+                // clear above and below, so it keeps to the row
+                hover_outline(ui, drawn.expand2(Vec2::new(t.gap, 2.0)), 4);
+            } else {
+                focus_outline(ui, drawn);
+            }
         }
     }
 }

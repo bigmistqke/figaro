@@ -20,14 +20,20 @@ What changed in each version, in plain words. The newest is on top.
   find F#. The up and down arrows move, Enter picks, Esc closes. With the
   pointer on a closed menu, the arrow keys step it to the next entry.
   In the ··· menu, type a Lookahead in ms on its box and press Enter.
-- **Move through the window with Tab.** Tab and Shift-Tab go through the
-  menus, the Voices box and every knob, outlined as you reach them. On a
-  menu, start typing to search it, or press Enter to open it. On a knob,
-  the arrow keys turn it (hold Shift for fine steps), and typing a number
-  or pressing Enter lets you type its value, with its unit shown beside
-  it. Esc or a click lets go; the next Tab picks up where you were, or
-  after what you clicked. The arrow keys also turn a knob under the
-  pointer.
+- **Move through the window with Tab.** Tab and Shift-Tab reach every
+  control, outlined as you reach them: the header's buttons, the menus,
+  the keys of the keyboard, each module's on/off switch and knobs, and
+  the Harmony bar's steps, Latch and Voices. They go through the top of
+  the window first, then one module at a time (Tuning, Vibrato, Tone,
+  Dynamics, Output, Limit), then the Harmony bar. On a menu, start typing
+  to search it, or press Enter to open it. On a button, a switch, a key
+  or a step, Enter or Space presses it. On a knob, the arrow keys turn it
+  (hold Shift for fine steps), and typing a number or pressing Enter lets
+  you type its value, with its unit shown beside it. In the ··· menu and
+  the Save dialog, Tab goes through what's in them, and Esc closes them
+  and puts you back on the button that opened them. Esc or a click
+  elsewhere lets go; the next Tab picks up where you were, or after what
+  you clicked. The arrow keys also turn a knob under the pointer.
 
 ### Changed
 

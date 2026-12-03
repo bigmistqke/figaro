@@ -12,7 +12,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Align2, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 use nih_plug_egui::{create_egui_editor, EguiState};
 use plugin_ui::{
-    button, design_clip, hairline, hover_outline, label_font, lit_fill, menu_label, mix, note_query, pixels, scaled, set,
+    button, design_clip, Stop, hairline, hover_outline, label_font, lit_fill, menu_label, mix, note_query, pixels, scaled, set,
     set_normalized, snap, spaced, tip, title, toggle, value_font, Fonts, Knob, Select, Stepper, Switch,
     Theme, Window, DOT_R,
 };
@@ -137,11 +137,16 @@ struct State {
     presets: Vec<Preset>,
     save: Option<SaveDialog>,
     message: Option<String>,
+    /// the dialog closed: Tab's focus goes back to Save
+    refocus_save: bool,
 }
 
 struct SaveDialog {
     name: String,
     groups: Vec<(Group, bool)>,
+    /// the frame it opened in: its name field takes the keys from the next
+    /// (the Enter that opened it isn't also the field's)
+    opened: u64,
 }
 
 impl State {
@@ -152,7 +157,7 @@ impl State {
 
 pub fn create(params: Arc<FigaroParams>, sung: Arc<AtomicI32>, midi: Arc<AtomicU16>, voices: Arc<AtomicU16>) -> Option<Box<dyn Editor>> {
     let dir = presets::preset_dir();
-    let state = State { presets: presets::all(dir.as_deref()), dir, save: None, message: None };
+    let state = State { presets: presets::all(dir.as_deref()), dir, save: None, message: None, refocus_save: false };
     create_egui_editor(
         params.editor_state.clone(),
         state,
@@ -255,7 +260,11 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     }
 
     // Save…
-    if button(ui, save, "Save", "save").clicked() {
+    if state.refocus_save {
+        state.refocus_save = false;
+        plugin_ui::focus_on(ui.ctx(), ui.id().with("save"));
+    }
+    if button(ui, save, "Save", "save") {
         let base = current.map(|i| &state.presets[i]);
         let held = base.map(|p| p.groups()).unwrap_or_default();
         state.save = Some(SaveDialog {
@@ -264,19 +273,20 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
                 .into_iter()
                 .map(|g| (g, if held.is_empty() { g != Group::Key } else { held.contains(&g) }))
                 .collect(),
+            opened: ui.ctx().cumulative_pass_nr(),
         });
     }
 
     // ··· : the per-track engine settings no preset holds
-    let more_response = button(ui, more, "", "more");
+    let more_clicked = button(ui, more, "", "more");
     for k in -1..=1 {
         ui.painter().circle_filled(more.center() + Vec2::new(k as f32 * 5.0, 0.0), 1.6, THEME.dim);
     }
     let more_id = ui.id().with("more-menu");
-    if more_response.clicked() {
+    if more_clicked {
         ui.memory_mut(|m| m.toggle_popup(more_id));
     }
-    plugin_ui::popup(ui.ctx(), more_id, more, 0.0, false, |ui| {
+    plugin_ui::popup(ui.ctx(), more_id, ui.id().with("more"), more, 0.0, false, |ui| {
         // Compact: label | control per row; what each does is on hover.
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             egui::Grid::new("more-grid").num_columns(2).spacing(Vec2::new(16.0, 9.0)).show(ui, |ui| {
@@ -322,6 +332,13 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let mut saved = None;
     let mut error = None;
     let id = egui::Id::new("save-preset");
+    // its widgets have the keys (egui's own Tab focus), and Esc closes it
+    plugin_ui::modal(ctx);
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.save = None;
+        state.refocus_save = true;
+        return;
+    }
     scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
     egui::Area::new(id).order(egui::Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(Pos2::new(WIDTH / 2.0, HEIGHT / 2.0)).constrain(false).show(
         ctx,
@@ -332,7 +349,13 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Name");
-                ui.text_edit_singleline(&mut dialog.name);
+                let name = ui.text_edit_singleline(&mut dialog.name);
+                // the name takes the keys as the dialog opens (a frame after
+                // the click or key that opened it)
+                if dialog.opened != 0 && ctx.cumulative_pass_nr() > dialog.opened {
+                    dialog.opened = 0;
+                    name.request_focus();
+                }
             });
             ui.add_space(4.0);
             ui.label("Holds the controls of:");
@@ -381,6 +404,7 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     }
     if close {
         state.save = None;
+        state.refocus_save = true;
     }
 }
 
@@ -554,8 +578,27 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
             .map(|(n, _)| *n)
             .or_else(|| WHITES.iter().enumerate().find(|(w, _)| white_rect(*w).contains(pos)).map(|(_, n)| *n))
     });
-    if response.clicked() {
-        if let Some(n) = hit {
+    // Each key is a Tab stop (while the keyboard is the scale): Enter or
+    // Space on one does what a click does. A key reached with Tab shows
+    // as one under the pointer.
+    let mut focused = None;
+    let mut pressed = None;
+    if midi == 0 {
+        let rects = WHITES.iter().enumerate().map(|(w, n)| (*n, white_rect(w))).chain(BLACKS.iter().map(|(n, w)| (*n, black_rect(*w))));
+        for (n, rect) in rects {
+            let stop = Stop::new(ui, ui.id().with(("key", n)), rect, hit == Some(n));
+            if stop.focused {
+                focused = Some(n);
+            }
+            if stop.pressed(ui) {
+                pressed = Some(n);
+            }
+        }
+    }
+    let shown = focused.or(hit);
+    let clicked = if response.clicked() { hit } else { pressed };
+    if clicked.is_some() {
+        if let Some(n) = clicked {
             if ui.input(|i| i.modifiers.shift) {
                 set_normalized(setter, &params.key, n as f32 / 11.0);
                 if notes & (1 << n) == 0 {
@@ -600,10 +643,10 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         if black {
             p.rect_stroke(rect, corners, Stroke::new(1.0_f32, THEME.line), StrokeKind::Inside);
         }
-        if hit == Some(n) && midi == 0 {
-            // under the pointer: the outline turns white and thicker, on a
-            // key in the scale or not
-            open_outline(p, rect, 5.0, 2.0, mix(THEME.accent, Color32::WHITE, 0.25));
+        if shown == Some(n) && midi == 0 {
+            // under the pointer or Tab: the outline turns lighter and
+            // thicker, on a key in the scale or not
+            open_outline(p, rect, 5.0, 2.0, THEME.ring());
         } else if on {
             open_outline(p, rect, 5.0, 1.0, THEME.accent);
         }
@@ -617,7 +660,7 @@ fn keyboard(ui: &mut egui::Ui, area: Rect, params: &FigaroParams, setter: &Param
         } else {
             Color32::from_rgb(0x5a, 0x5f, 0x68)
         };
-        let label = if hit == Some(n) && midi == 0 {
+        let label = if shown == Some(n) && midi == 0 {
             // under the pointer: white, as other hovered text
             Color32::WHITE
         } else if sung || voice {
@@ -760,10 +803,11 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             (k, false) => format!("A {} above", ordinal(k)),
         };
         let hint = if muted { format!("{hint}: muted. More steps are lit than Voices lets sing, and this one was lit longest ago.") } else { hint };
-        let response = ui
-            .interact(r, ui.id().with(("step", i)), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(tip(ui, hint));
+        let id = ui.id().with(("step", i));
+        let response = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip(ui, hint));
+        let stop = Stop::new(ui, id, r, response.hovered());
+        // Tab's focus shows as the pointer's
+        let over = response.hovered() || stop.focused;
         let first = i == 0;
         let last = i + 1 == steps.len();
         let corners = egui::CornerRadius {
@@ -773,30 +817,30 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             se: if last { 4 } else { 0 },
         };
         let painter = ui.painter();
-        if muted && !response.hovered() {
+        if muted && !over {
             painter.rect_filled(r, corners, fade(muted_fill()));
-        } else if lit || response.hovered() {
-            painter.rect_filled(r, corners, lit_fill(ui, lit, response.hovered(), dim));
+        } else if lit || over {
+            painter.rect_filled(r, corners, lit_fill(ui, lit, over, dim));
         }
         if i != 0 && i != n {
             let w = hairline(ui);
             let line = Rect::from_min_max(Pos2::new(r.left(), r.top()), Pos2::new(r.left() + w, r.bottom()));
             painter.rect_filled(line, 0.0, fade(THEME.line));
         }
-        let color = if muted && !response.hovered() {
+        let color = if muted && !over {
             fade(THEME.text)
         } else if lit {
             fade(THEME.bg)
-        } else if response.hovered() {
+        } else if over {
             Color32::WHITE
         } else {
             fade(THEME.dim)
         };
         painter.text(r.center(), Align2::CENTER_CENTER, interval.to_string(), value_font(12.5), color);
-        if response.hovered() && !lit {
+        if over && !lit {
             hovered = Some((r, corners));
         }
-        if response.clicked() {
+        if response.clicked() || stop.pressed(ui) {
             setter.begin_set_parameter(step);
             setter.set_parameter(step, !lit);
             setter.end_set_parameter(step);
@@ -847,42 +891,50 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
     let at = |c: Column, i: usize, row: f32| Pos2::new(c.slot(i), row);
     let [tuning, vibrato, tone, dynamics, output, limit] = cols;
 
-    title(ui, "Tuning", title_at(tuning));
-    knob(ui, setter, at(tuning, 0, row1), &params.amount, "Amount", false);
-    knob(ui, setter, at(tuning, 1, row1), &params.retune_ms, "Retune", false);
-    knob(ui, setter, at(tuning, 2, row1), &params.naturalness, "Natural", false);
-    knob(ui, setter, at(tuning, 0, row2), &params.humanize, "Humanize", false);
-    knob(ui, setter, at(tuning, 1, row2), &params.flex, "Flex", false);
-
-    // Vibrato: an added vibrato (its dot, Rate, Depth, Onset) and how much
-    // of the singer's own is kept
-    Switch::new(&params.vibrato_on, "Vibrato").hints("Vibrato on: added on top of the tuned pitch", "Vibrato off").show(ui, vibrato.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
-    let off = !params.vibrato_on.value();
-    knob(ui, setter, at(vibrato, 0, row1), &params.vibrato_rate, "Rate", off);
-    knob(ui, setter, at(vibrato, 1, row1), &params.vibrato_depth, "Depth", off);
-    knob(ui, setter, at(vibrato, 0, row2), &params.vibrato_onset, "Onset", off);
-    knob(ui, setter, at(vibrato, 1, row2), &params.vibrato, "Keep", false);
-
-    Switch::new(&params.tone, "Tone").hints("Tone on", "Tone off: gate, smoothing and diction bypassed").show(ui, tone.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
-    let off = !params.tone.value();
-    knob(ui, setter, at(tone, 0, row1), &params.gate, "Gate", off);
-    knob(ui, setter, at(tone, 1, row1), &params.smooth, "Smooth", off);
-    knob(ui, setter, at(tone, 0, row2), &params.consonants, "Diction", off);
-
-    Switch::new(&params.dynamics, "Dynamics").hints("Dynamics on", "Dynamics off: the compressor bypassed").show(ui, dynamics.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
-    let off = !params.dynamics.value();
-    knob(ui, setter, at(dynamics, 0, row1), &params.comp_threshold, "Thresh", off);
-    knob(ui, setter, at(dynamics, 1, row1), &params.comp_ratio, "Ratio", off);
-    knob(ui, setter, at(dynamics, 0, row2), &params.comp_attack, "Attack", off);
-    knob(ui, setter, at(dynamics, 1, row2), &params.comp_release, "Release", off);
-
-    title(ui, "Output", title_at(output));
-    knob(ui, setter, at(output, 0, row1), &params.mix, "Mix", false);
-    knob(ui, setter, at(output, 0, row2), &params.output_gain, "Gain", false);
-
-    Switch::new(&params.limiter, "Limit").hints("Limit on: peaks never pass the ceiling", "Limit off").show(ui, limit.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
-    let on = params.limiter.value();
-    knob(ui, setter, at(limit, 0, row1), &params.ceiling, "Ceiling", !on);
+    // Tab goes through the modules one by one, each in reading order
+    plugin_ui::group(ui, |ui| {
+        title(ui, "Tuning", title_at(tuning));
+        knob(ui, setter, at(tuning, 0, row1), &params.amount, "Amount", false);
+        knob(ui, setter, at(tuning, 1, row1), &params.retune_ms, "Retune", false);
+        knob(ui, setter, at(tuning, 2, row1), &params.naturalness, "Natural", false);
+        knob(ui, setter, at(tuning, 0, row2), &params.humanize, "Humanize", false);
+        knob(ui, setter, at(tuning, 1, row2), &params.flex, "Flex", false);
+    });
+    plugin_ui::group(ui, |ui| {
+        // Vibrato: an added vibrato (its dot, Rate, Depth, Onset) and how much
+        // of the singer's own is kept
+        Switch::new(&params.vibrato_on, "Vibrato").hints("Vibrato on: added on top of the tuned pitch", "Vibrato off").show(ui, vibrato.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
+        let off = !params.vibrato_on.value();
+        knob(ui, setter, at(vibrato, 0, row1), &params.vibrato_rate, "Rate", off);
+        knob(ui, setter, at(vibrato, 1, row1), &params.vibrato_depth, "Depth", off);
+        knob(ui, setter, at(vibrato, 0, row2), &params.vibrato_onset, "Onset", off);
+        knob(ui, setter, at(vibrato, 1, row2), &params.vibrato, "Keep", false);
+    });
+    plugin_ui::group(ui, |ui| {
+        Switch::new(&params.tone, "Tone").hints("Tone on", "Tone off: gate, smoothing and diction bypassed").show(ui, tone.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
+        let off = !params.tone.value();
+        knob(ui, setter, at(tone, 0, row1), &params.gate, "Gate", off);
+        knob(ui, setter, at(tone, 1, row1), &params.smooth, "Smooth", off);
+        knob(ui, setter, at(tone, 0, row2), &params.consonants, "Diction", off);
+    });
+    plugin_ui::group(ui, |ui| {
+        Switch::new(&params.dynamics, "Dynamics").hints("Dynamics on", "Dynamics off: the compressor bypassed").show(ui, dynamics.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
+        let off = !params.dynamics.value();
+        knob(ui, setter, at(dynamics, 0, row1), &params.comp_threshold, "Thresh", off);
+        knob(ui, setter, at(dynamics, 1, row1), &params.comp_ratio, "Ratio", off);
+        knob(ui, setter, at(dynamics, 0, row2), &params.comp_attack, "Attack", off);
+        knob(ui, setter, at(dynamics, 1, row2), &params.comp_release, "Release", off);
+    });
+    plugin_ui::group(ui, |ui| {
+        title(ui, "Output", title_at(output));
+        knob(ui, setter, at(output, 0, row1), &params.mix, "Mix", false);
+        knob(ui, setter, at(output, 0, row2), &params.output_gain, "Gain", false);
+    });
+    plugin_ui::group(ui, |ui| {
+        Switch::new(&params.limiter, "Limit").hints("Limit on: peaks never pass the ceiling", "Limit off").show(ui, limit.left, o.y + grid::TITLE_Y, Align2::LEFT_TOP, grid::GLOW + G, setter);
+        let on = params.limiter.value();
+        knob(ui, setter, at(limit, 0, row1), &params.ceiling, "Ceiling", !on);
+    });
 }
 
 /// A knob in the strip, its top centre at `at`.

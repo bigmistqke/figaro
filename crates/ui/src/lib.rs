@@ -21,7 +21,7 @@ mod paint;
 mod popup;
 mod widgets;
 
-pub use focus::{letters, number, typing, Stop};
+pub use focus::{escaped, focus_on, group, letters, modal, number, typing, Stop};
 pub use list::{as_typed, fuzzy, list_rows, note_query, toggle_list};
 pub use look::{install, label_font, mix, value_font, Fonts, Theme, Window};
 pub use paint::{

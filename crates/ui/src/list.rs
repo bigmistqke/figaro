@@ -155,6 +155,8 @@ pub fn list_rows(ui: &mut egui::Ui, id: Id, options: &[&str], current: Option<us
         typed.row = Some(shown[to].1);
     }
 
+    // a row on one line: the list grows to fit it
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
     let filtered = !typed.text.is_empty();
     if filtered && shown.is_empty() {
         // a row like the entries, so the list keeps its shape

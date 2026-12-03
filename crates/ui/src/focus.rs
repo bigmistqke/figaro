@@ -187,7 +187,8 @@ pub(crate) fn begin_frame(ctx: &egui::Context) {
             // (Esc in a value being typed only leaves the typing)
             f.from = f.on.map(From::Left).or(f.from);
             f.on = None;
-        } else if tab && popup_open && !typing && !popup_stops.is_empty() {
+        } else if tab && popup_open && !popup_stops.is_empty() {
+            // (Tab in a value being typed sets it, and goes on too)
             let n = popup_stops.len();
             let to = match f.on.and_then(|id| popup_stops.iter().position(|i| *i == id)) {
                 Some(p) => if back { (p + n - 1) % n } else { (p + 1) % n },
@@ -197,7 +198,7 @@ pub(crate) fn begin_frame(ctx: &egui::Context) {
                 }
             };
             f.on = Some(popup_stops[to]);
-        } else if tab && !popup_open && !typing && !outside.is_empty() {
+        } else if tab && !popup_open && !outside.is_empty() {
             let n = outside.len();
             let find = |id: Id| outside.iter().position(|i| *i == id);
             let to = match (f.on, f.from) {

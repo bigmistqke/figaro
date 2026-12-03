@@ -11,7 +11,8 @@ use nih_plug_egui::egui::{self, Align2, Color32, CornerRadius, CursorIcon, Event
 /// ◀ value ▶ on a parameter: the arrows step it by the parameter's steps,
 /// as the arrow keys do (up and right up) with the pointer on it or Tab
 /// on it. Its value is typed as a knob's is: a click on it, or, with the
-/// pointer on the box or Tab on it, a digit; Enter sets it.
+/// pointer on the box or Tab on it, a digit; Enter, Tab or a click
+/// elsewhere sets it, Esc leaves it.
 pub struct Stepper<'a, P: Param> {
     param: &'a P,
     hint: Option<&'a str>,

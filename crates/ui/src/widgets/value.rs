@@ -8,8 +8,8 @@ use nih_plug_egui::egui::{self, Align2, CursorIcon, Pos2, Rect, Sense, Shape, Ve
 
 /// A parameter's value, typed into `rect` (where the value is shown):
 /// a click on it starts the typing, or `start` does, from the keys (`""`
-/// with the value selected, or else that text, the caret after it). Enter
-/// sets it, Esc or a click elsewhere leaves it. Its unit stays after the
+/// with the value selected, or else that text, the caret after it). Esc
+/// leaves the value as it was; Enter, Tab or a click elsewhere sets it. Its unit stays after the
 /// number, the pair placed as the value is (`align`). Returns whether the
 /// value is being typed (the caller then doesn't draw it).
 pub fn value_field<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param: &P, setter: &ParamSetter, align: egui::Align, start: Option<String>) -> bool {
@@ -97,7 +97,9 @@ pub fn value_field<P: Param>(ui: &mut egui::Ui, rect: Rect, id: egui::Id, param:
     ui.painter().set(background, Shape::rect_filled(behind, 2.0, ui.visuals().extreme_bg_color));
     let response = output.response;
     if response.lost_focus() {
-        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        // Esc leaves it as it was; Enter, Tab or a click elsewhere keeps
+        // what's typed
+        if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             // as shown, or plain numbers: units and "%" are optional
             let plain = text.trim().to_lowercase().replace("db", "").replace("ms", "").replace('%', "");
             let normalized = param.string_to_normalized_value(text.trim()).or_else(|| param.string_to_normalized_value(plain.trim()));

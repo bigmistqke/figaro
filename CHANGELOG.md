@@ -29,11 +29,13 @@ What changed in each version, in plain words. The newest is on top.
   to search it, or press Enter to open it. On a button, a switch, a key
   or a step, Enter or Space presses it. On a knob, the arrow keys turn it
   (hold Shift for fine steps), and typing a number or pressing Enter lets
-  you type its value, with its unit shown beside it. In the ··· menu and
-  the Save dialog, Tab goes through what's in them, and Esc closes them
-  and puts you back on the button that opened them. Esc or a click
-  elsewhere lets go; the next Tab picks up where you were, or after what
-  you clicked. The arrow keys also turn a knob under the pointer.
+  you type its value, with its unit shown beside it. A value you type is
+  kept when you press Enter or Tab or click elsewhere; Esc cancels it.
+  In the ··· menu and the Save dialog, Tab goes through what's in them,
+  and Esc closes them and puts you back on the button that opened them.
+  Esc or a click elsewhere lets go; the next Tab picks up where you
+  were, or after what you clicked. The arrow keys also turn a knob under
+  the pointer.
 
 ### Changed
 

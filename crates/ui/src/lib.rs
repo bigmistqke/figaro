@@ -25,8 +25,8 @@ pub use focus::{escaped, focus_on, group, letters, modal, number, typing, Stop};
 pub use list::{as_typed, fuzzy, list_rows, note_query, toggle_list};
 pub use look::{install, label_font, mix, value_font, Fonts, Theme, Window};
 pub use paint::{
-    caret, design_clip, fit, fit_end, DOT_GLOW, focus_outline, hairline, hover_outline, lit_fill, menu_label, paint_dot, pixels, scaled, snap,
-    snap_x, spaced, text_size, tip, title, triangle, Dir, DOT_R,
+    caret, design_clip, fit, fit_end, focus_outline, hairline, hover_outline, lit_fill, menu_label, paint_dot, pixels, scaled, snap,
+    snap_x, spaced, text_size, tip, title, triangle, Dir,
 };
 pub use popup::popup;
 pub use widgets::{button, toggle, value_field, Knob, Select, Stepper, Switch};

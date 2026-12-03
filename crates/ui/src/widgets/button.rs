@@ -2,7 +2,7 @@
 
 use crate::focus::Stop;
 use crate::look::{label_font, value_font, Theme};
-use crate::paint::{hover_outline, lit_fill, paint_dot, spaced, tip, DOT_GLOW};
+use crate::paint::{hover_outline, lit_fill, paint_dot, spaced, tip};
 use crate::set;
 use nih_plug::prelude::{BoolParam, Param, ParamSetter};
 use nih_plug_egui::egui::{self, text::LayoutJob, Align2, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, TextFormat};
@@ -75,7 +75,8 @@ impl<'a> Switch<'a> {
     pub fn show(self, ui: &mut egui::Ui, left: f32, y: f32, align: Align2, gap: f32, setter: &ParamSetter) -> Rect {
         let t = Theme::of(ui.ctx());
         let on = self.param.value();
-        let dot_x = left + t.gap + DOT_GLOW;
+        let glow = t.dot_glow();
+        let dot_x = left + t.gap + glow;
         let text = self.text.to_uppercase();
         let size = {
             let mut job = LayoutJob::default();
@@ -84,7 +85,7 @@ impl<'a> Switch<'a> {
         };
         let title = align.anchor_size(Pos2::new(dot_x + gap, y), size);
         let dot = Pos2::new(dot_x, title.center().y);
-        let area = Rect::from_min_max(Pos2::new(dot.x - DOT_GLOW, dot.y - DOT_GLOW), Pos2::new(title.right(), dot.y + DOT_GLOW));
+        let area = Rect::from_min_max(Pos2::new(dot.x - glow, dot.y - glow), Pos2::new(title.right(), dot.y + glow));
         let id = ui.id().with(("switch", self.param.name()));
         let response = ui
             .interact(area, id, Sense::click())

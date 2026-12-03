@@ -157,21 +157,16 @@ pub fn lit_fill(ui: &egui::Ui, lit: bool, hovered: bool, dim: bool) -> Color32 {
     }
 }
 
-/// A module's on/off dot's radius.
-pub const DOT_R: f32 = 5.0;
-/// Its glow's radius when on: the dot's edge, for spacing.
-pub const DOT_GLOW: f32 = 8.0;
-
 /// A module's on/off dot: lit when on, a ring when off. On hover the dot
 /// itself turns white: the ring when off, the disc when on.
 pub fn paint_dot(ui: &egui::Ui, dot: Pos2, on: bool, hovered: bool) {
     let theme = Theme::of(ui.ctx());
     let p = ui.painter();
     if on {
-        p.circle_filled(dot, DOT_GLOW, theme.accent.gamma_multiply(0.18));
-        p.circle_filled(dot, DOT_R, if hovered { theme.hover() } else { theme.accent });
+        p.circle_filled(dot, theme.dot_glow(), theme.accent.gamma_multiply(0.18));
+        p.circle_filled(dot, theme.dot_r(), if hovered { theme.hover() } else { theme.accent });
     } else {
         let edge = if hovered { theme.hover() } else { theme.dim };
-        p.circle_stroke(dot, 4.5, Stroke::new(1.5_f32, edge));
+        p.circle_stroke(dot, theme.dot_r() - 0.5, Stroke::new(1.5_f32, edge));
     }
 }

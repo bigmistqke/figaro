@@ -68,6 +68,16 @@ impl Theme {
         self.knob + 23.0
     }
 
+    /// A module's on/off dot's radius: the gap.
+    pub const fn dot_r(&self) -> f32 {
+        self.gap
+    }
+
+    /// The dot's glow's radius when on: its edge, for spacing.
+    pub const fn dot_glow(&self) -> f32 {
+        self.gap + 3.0
+    }
+
     /// Under the pointer: white with a touch of the accent.
     pub fn hover(&self) -> Color32 {
         mix(self.accent, Color32::WHITE, 0.25)

@@ -14,7 +14,7 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 use plugin_ui::{
     button, design_clip, Stop, hairline, hover_outline, label_font, lit_fill, menu_label, mix, note_query, pixels, scaled, set,
     set_normalized, snap, spaced, tip, title, toggle, value_font, Fonts, Knob, Select, Stepper, Switch,
-    Theme, Window, DOT_R,
+    Theme, Window,
 };
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
@@ -49,7 +49,7 @@ mod grid {
     /// A column title's height.
     pub const TITLE: f32 = 14.0;
     /// A module dot's glow, the dot's edge for spacing.
-    pub const GLOW: f32 = 8.0;
+    pub const GLOW: f32 = THEME.dot_glow();
     /// The header: a control with G above and below.
     pub const HEADER: f32 = H + 2.0 * G;
     /// The keyboard: three controls high.
@@ -83,7 +83,7 @@ use grid::{G, GT, H};
 
 /// How much further in a title without a dot starts (FIGARO, SCALE,
 /// TUNING, OUTPUT): half the dot's radius, so it doesn't sit on the edge.
-const TITLE_INSET: f32 = DOT_R / 2.0;
+const TITLE_INSET: f32 = THEME.dot_r() / 2.0;
 
 /// The layout's size, in design units.
 const WIDTH: f32 = grid::width();
@@ -738,7 +738,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     // its dot and HARMONY, a switch as the modules' titles are; the bar's
     // parts all 2·G apart as seen (from the dot's edge, not its glow):
     // dot, title, menu, interval bar
-    let t = Switch::new(&params.harmony, "Harmony").hints("Harmony on", "Harmony off").show(ui, o.x, mid, Align2::LEFT_CENTER, DOT_R + 2.0 * G, setter);
+    let t = Switch::new(&params.harmony, "Harmony").hints("Harmony on", "Harmony off").show(ui, o.x, mid, Align2::LEFT_CENTER, THEME.dot_r() + 2.0 * G, setter);
 
     // the menu, 2·G after the title, to Tuning's right padding
     let source = Rect::from_min_max(Pos2::new(t.right() + 2.0 * G, top), Pos2::new(tuning.right - G, top + H));

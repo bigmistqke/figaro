@@ -735,10 +735,9 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
     let dim = !params.harmony.value();
     let [tuning, _, tone, _, output, limit] = columns(o.x);
 
-    // its dot and HARMONY, a switch as the modules' titles are; the bar's
-    // parts all 2·G apart as seen (from the dot's edge, not its glow):
-    // dot, title, menu, interval bar
-    let t = Switch::new(&params.harmony, "Harmony").hints("Harmony on", "Harmony off").show(ui, o.x, mid, Align2::LEFT_CENTER, THEME.dot_r() + 2.0 * G, setter);
+    // its dot and HARMONY, a switch spaced as the modules' titles are;
+    // then 2·G to the menu and the interval bar
+    let t = Switch::new(&params.harmony, "Harmony").hints("Harmony on", "Harmony off").show(ui, o.x, mid, Align2::LEFT_CENTER, grid::GLOW + G, setter);
 
     // the menu, 2·G after the title, to Tuning's right padding
     let source = Rect::from_min_max(Pos2::new(t.right() + 2.0 * G, top), Pos2::new(tuning.right - G, top + H));

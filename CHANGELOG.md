@@ -4,6 +4,8 @@ What changed in each version, in plain words. The newest is on top.
 
 ## Unreleased
 
+## 0.4.0
+
 ### New
 
 - **Choose how many harmony voices sing**, from 1 to 8, in the box next

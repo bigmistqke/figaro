@@ -81,6 +81,10 @@ mod grid {
 }
 use grid::{G, GT, H};
 
+/// How much further in a title without a dot starts (FIGARO, SCALE,
+/// TUNING, OUTPUT): half the dot's radius, so it doesn't sit on the edge.
+const TITLE_INSET: f32 = DOT_R / 2.0;
+
 /// The layout's size, in design units.
 const WIDTH: f32 = grid::width();
 const HEIGHT: f32 = grid::HEIGHT;
@@ -199,7 +203,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
     let bar = Rect::from_min_size(o, Vec2::new(WIDTH, grid::HEADER));
     ui.painter().rect_filled(bar, 0.0, THEME.panel);
     ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0_f32, THEME.line));
-    spaced(ui, "FIGARO", value_font(14.0), THEME.text, 2.0, Pos2::new(o.x + G, bar.center().y), Align2::LEFT_CENTER);
+    spaced(ui, "FIGARO", value_font(14.0), THEME.text, 2.0, Pos2::new(o.x + G + TITLE_INSET, bar.center().y), Align2::LEFT_CENTER);
 
     let current_name = params.preset_name.read().map(|n| n.clone()).unwrap_or_default();
     let current = state.presets.iter().position(|p| p.name == current_name);
@@ -481,7 +485,7 @@ fn scale_row(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSe
     let middle = o.y + H / 2.0;
     let boxed = |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, o.y), Vec2::new(w, H));
     let label = |ui: &egui::Ui, text: &str, x: f32, align: Align2| spaced(ui, text, label_font(11.0), THEME.accent, 1.6, Pos2::new(x, middle), align);
-    let t = label(ui, "SCALE", o.x, Align2::LEFT_CENTER);
+    let t = label(ui, "SCALE", o.x + TITLE_INSET, Align2::LEFT_CENTER);
     // as wide as the widest note's name (F#, C#)
     let key_box = boxed(t.right() + G, Select::width_for(ui, &NOTE_NAMES));
     let key = params.key.value() as usize;
@@ -920,7 +924,7 @@ fn strip(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSetter
         }
     }
     let (row1, row2) = (o.y + grid::ROW1, o.y + grid::ROW2);
-    let title_at = |c: Column| Pos2::new(c.left + G, o.y + grid::TITLE_Y);
+    let title_at = |c: Column| Pos2::new(c.left + G + TITLE_INSET, o.y + grid::TITLE_Y);
     // knobs sit in their column's slots, left to right
     let at = |c: Column, i: usize, row: f32| Pos2::new(c.slot(i), row);
     let [tuning, vibrato, tone, dynamics, output, limit] = cols;

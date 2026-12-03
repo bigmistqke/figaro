@@ -73,6 +73,12 @@ impl Theme {
         mix(self.accent, Color32::WHITE, 0.25)
     }
 
+    /// The pointer's and Tab's outline: the accent lightened, softer than
+    /// white.
+    pub fn ring(&self) -> Color32 {
+        mix(self.accent, Color32::WHITE, 0.6)
+    }
+
     /// `c`, faded when `dim` (a control whose module is off).
     pub fn fade(&self, c: Color32, dim: bool) -> Color32 {
         if dim {
@@ -176,10 +182,10 @@ pub fn install(ctx: &egui::Context, theme: &Theme, fonts: Fonts) {
     v.widgets.inactive.weak_bg_fill = theme.field;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme.line);
     v.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme.hover());
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme.ring());
     v.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
     v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
-    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, theme.hover());
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, theme.ring());
     v.widgets.active.corner_radius = egui::CornerRadius::same(4);
     v.window_stroke = Stroke::new(1.0_f32, theme.line);
     // tooltips wrap instead of running across the window

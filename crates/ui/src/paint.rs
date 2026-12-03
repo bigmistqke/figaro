@@ -44,11 +44,11 @@ pub fn snap(ui: &egui::Ui, rect: Rect) -> Rect {
     Rect::from_min_max(Pos2::new(snap_x(ui, rect.left()), snap_x(ui, rect.top())), Pos2::new(snap_x(ui, rect.right()), snap_x(ui, rect.bottom())))
 }
 
-/// Hover on anything clickable but a knob: a 1-unit outline in white with
-/// a touch of the accent. Tab's focus is shown with it too.
+/// Hover on anything clickable but a knob: an outline one screen pixel
+/// wide, in the theme's ring colour. Tab's focus is shown with it too.
 pub fn hover_outline(ui: &egui::Ui, rect: Rect, corners: impl Into<egui::CornerRadius>) {
     let theme = Theme::of(ui.ctx());
-    ui.painter().rect_stroke(snap(ui, rect), corners, Stroke::new(hairline(ui), theme.hover()), StrokeKind::Inside);
+    ui.painter().rect_stroke(snap(ui, rect), corners, Stroke::new(1.0 / pixels(ui), theme.ring()), StrokeKind::Inside);
 }
 
 /// Tab's outline around what a control draws (`drawn`), a gap clear of it.

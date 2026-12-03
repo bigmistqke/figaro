@@ -35,6 +35,8 @@ What changed in each version, in plain words. The newest is on top.
   box.
 - The line marking your sung note on the interval bar stays visible when
   the steps on both sides of it are lit.
+- The outline around what's under the pointer, or what Tab is on, is
+  thinner and a softer blue.
 - The Scale menu is wide enough for Major and Minor Pentatonic, whose
   names ran into its arrow, and the Key menu for a sharp key like F#.
 

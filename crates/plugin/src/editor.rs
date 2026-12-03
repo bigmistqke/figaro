@@ -294,7 +294,7 @@ fn header(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &ParamSette
         // Compact: label | control per row; what each does is on hover.
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             egui::Grid::new("more-grid").num_columns(2).spacing(Vec2::new(16.0, 9.0)).show(ui, |ui| {
-                let hint = "How far ahead the pitch is read: sets the plugin's latency. In no preset. Type a number of ms and press Enter.";
+                let hint = "How far ahead the pitch is read (adds latency)";
                 menu_label(ui, "Lookahead", hint);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_CONTROL_W, 26.0), Sense::hover());
                 Stepper::new(&params.lookahead).hint(hint).show(ui, rect, setter);
@@ -385,7 +385,7 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
                 }
             });
             ui.add_space(G);
-            let what = "Loading it changes only these controls; the rest stay as they are.";
+            let what = "Loading it changes only these";
             menu_label(ui, "Holds the controls of", what);
             // the groups, three to a row
             egui::Grid::new("save-groups").num_columns(3).min_col_width(DIALOG_W / 3.0 - G).spacing(Vec2::new(G, G + GT)).show(ui, |ui| {
@@ -775,7 +775,7 @@ fn harmony_bar(ui: &mut egui::Ui, o: Pos2, params: &FigaroParams, setter: &Param
 
     if from_midi {
         let latch = Rect::from_min_size(Pos2::new(from, top), Vec2::new(grid::K - 2.0 * GT, H));
-        let hint = "Latch: the voices keep the last chord after you let go of the keys, until you play the next. Off: they stop on release.";
+        let hint = "Hold the last chord after you let go";
         toggle(ui, latch, "Latch", &params.harmony_latch, setter, dim, hint);
     } else {
         // the steps that sing; when the order can't be read this frame, as lit
@@ -792,7 +792,7 @@ fn voices(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &ParamSe
     let param = &params.harmony_voices;
     let max = figaro_dsp::harmony::MAX_VOICES.min(NUMBERS.len());
     let n = param.value();
-    let hint = "Voices: how many sing at once. Light more steps (or hold more notes) than this, and the ones taken up longest ago go quiet. Keys 1-8 choose, arrows step.";
+    let hint = "Voices that sing at once";
     let picked = Select::new("harmony-voices", &NUMBERS[..max], Some(n as usize - 1)).arrows(false).numbers().dim(dim).hint(hint).show(ui, rect);
     if let Some(i) = picked {
         set(setter, param, i as i32 + 1);
@@ -839,7 +839,7 @@ fn interval_bar(ui: &mut egui::Ui, rect: Rect, params: &FigaroParams, setter: &P
             (k, true) => format!("A {} below", ordinal(k)),
             (k, false) => format!("A {} above", ordinal(k)),
         };
-        let hint = if muted { format!("{hint}: muted. More steps are lit than Voices lets sing, and this one was lit longest ago.") } else { hint };
+        let hint = if muted { format!("{hint}, muted: more steps are lit than Voices") } else { hint };
         let id = ui.id().with(("step", i));
         let response = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip(ui, hint));
         let stop = Stop::new(ui, id, r, response.hovered());

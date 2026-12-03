@@ -329,15 +329,6 @@ fn load(p: &Preset, params: &FigaroParams, setter: &ParamSetter) {
 /// The Save dialog's content width.
 const DIALOG_W: f32 = 330.0;
 
-/// A small ? in a ring, saying `text` on hover.
-fn help_icon(ui: &mut egui::Ui, text: &str) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, 26.0), Sense::hover());
-    let color = if response.hovered() { THEME.ring() } else { THEME.dim };
-    ui.painter().circle_stroke(rect.center(), 6.5, Stroke::new(1.0_f32, color));
-    ui.painter().text(rect.center() + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, "?", label_font(10.0), color);
-    response.on_hover_cursor(CursorIcon::Help).on_hover_text(tip(ui, text));
-}
-
 fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let Some(dialog) = &mut state.save else { return };
     let mut close = false;
@@ -345,13 +336,14 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let mut error = None;
     let id = egui::Id::new("save-preset");
     // its widgets have the keys (egui's own Tab focus), and Esc closes it
-    plugin_ui::modal(ctx);
+    let layer = egui::LayerId::new(egui::Order::Foreground, id);
+    plugin_ui::modal(ctx, layer);
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         state.save = None;
         state.refocus_save = true;
         return;
     }
-    scaled(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    scaled(ctx, layer);
     egui::Area::new(id).order(egui::Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(Pos2::new(WIDTH / 2.0, HEIGHT / 2.0)).constrain(false).show(
         ctx,
         |ui| {
@@ -390,10 +382,7 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
             });
             ui.add_space(G);
             let what = "Loading it changes only these controls; the rest stay as they are.";
-            ui.horizontal(|ui| {
-                menu_label(ui, "Holds the controls of", what);
-                help_icon(ui, what);
-            });
+            menu_label(ui, "Holds the controls of", what);
             // the groups, three to a row
             egui::Grid::new("save-groups").num_columns(3).min_col_width(DIALOG_W / 3.0 - G).spacing(Vec2::new(G, G + GT)).show(ui, |ui| {
                 for (k, (g, on)) in dialog.groups.iter_mut().enumerate() {

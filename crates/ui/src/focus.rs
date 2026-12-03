@@ -72,11 +72,14 @@ pub fn group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     r
 }
 
-/// A dialog is shown this frame: Tab and the keys are its own widgets'
-/// (egui's focus), not the window's stops behind it.
-pub fn modal(ctx: &egui::Context) {
+/// A dialog is shown this frame, on `layer`: Tab and the keys are its own
+/// widgets' (egui's focus), not the window's stops behind it. Tab goes
+/// round its widgets without leaving it, and the window behind doesn't
+/// take clicks.
+pub fn modal(ctx: &egui::Context, layer: egui::LayerId) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Focus>(focus_id()).modal = pass);
+    ctx.memory_mut(|m| m.set_modal_layer(layer));
 }
 
 /// Tab's focus on control `id`: where a popup or dialog hands it back to

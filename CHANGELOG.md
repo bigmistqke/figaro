@@ -42,8 +42,8 @@ What changed in each version, in plain words. The newest is on top.
 - The line marking your sung note on the interval bar stays visible when
   the steps on both sides of it are lit.
 - The Save dialog is tidier: its text is the size of the rest of the
-  window, the six groups sit in two rows of three, and the note on what
-  loading a preset changes is behind a ? you can point at.
+  window, and the six groups sit in two rows of three. Tab goes round
+  its fields without leaving it.
 - The outline around what's under the pointer, or what Tab is on, is
   thinner and a softer blue.
 - The Scale menu is wide enough for Major and Minor Pentatonic, whose

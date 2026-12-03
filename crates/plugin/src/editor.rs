@@ -83,7 +83,7 @@ use grid::{G, GT, H};
 
 /// How much further in a title without a dot starts (FIGARO, SCALE,
 /// TUNING, OUTPUT): half the dot's radius, so it doesn't sit on the edge.
-const TITLE_INSET: f32 = THEME.dot_r() / 2.0;
+const TITLE_INSET: f32 = THEME.dot / 2.0;
 
 /// The layout's size, in design units.
 const WIDTH: f32 = grid::width();

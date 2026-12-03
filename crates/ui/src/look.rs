@@ -36,6 +36,8 @@ pub struct Theme {
     /// A small knob's arc, across, and its stroke.
     pub small_knob: f32,
     pub small_knob_stroke: f32,
+    /// A module's on/off dot's radius.
+    pub dot: f32,
 }
 
 impl Theme {
@@ -56,6 +58,7 @@ impl Theme {
         knob_slot: 66.0,
         small_knob: 22.0,
         small_knob_stroke: 3.0,
+        dot: 5.0,
     };
 
     /// The theme the window was begun with this frame.
@@ -68,14 +71,9 @@ impl Theme {
         self.knob + 23.0
     }
 
-    /// A module's on/off dot's radius: the gap.
-    pub const fn dot_r(&self) -> f32 {
-        self.gap
-    }
-
-    /// The dot's glow's radius when on: its edge, for spacing.
+    /// The on/off dot's glow's radius when on: its edge, for spacing.
     pub const fn dot_glow(&self) -> f32 {
-        self.gap + 3.0
+        self.dot + 3.0
     }
 
     /// Under the pointer: white with a touch of the accent.

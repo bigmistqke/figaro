@@ -44,7 +44,6 @@ What changed in each version, in plain words. The newest is on top.
 - The Save dialog is tidier: its text is the size of the rest of the
   window, and the six groups sit in two rows of three. Tab goes round
   its fields without leaving it.
-- The on/off dots are a little bigger.
 - The titles without an on/off dot (Figaro, Scale, Tuning, Output) sit a
   little further from the window's edge.
 - The outline around what's under the pointer, or what Tab is on, is

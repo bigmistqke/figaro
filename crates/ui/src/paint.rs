@@ -164,9 +164,9 @@ pub fn paint_dot(ui: &egui::Ui, dot: Pos2, on: bool, hovered: bool) {
     let p = ui.painter();
     if on {
         p.circle_filled(dot, theme.dot_glow(), theme.accent.gamma_multiply(0.18));
-        p.circle_filled(dot, theme.dot_r(), if hovered { theme.hover() } else { theme.accent });
+        p.circle_filled(dot, theme.dot, if hovered { theme.hover() } else { theme.accent });
     } else {
         let edge = if hovered { theme.hover() } else { theme.dim };
-        p.circle_stroke(dot, theme.dot_r() - 0.5, Stroke::new(1.5_f32, edge));
+        p.circle_stroke(dot, theme.dot - 0.5, Stroke::new(1.5_f32, edge));
     }
 }

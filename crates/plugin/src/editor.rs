@@ -326,6 +326,18 @@ fn load(p: &Preset, params: &FigaroParams, setter: &ParamSetter) {
     }
 }
 
+/// The Save dialog's content width.
+const DIALOG_W: f32 = 330.0;
+
+/// A small ? in a ring, saying `text` on hover.
+fn help_icon(ui: &mut egui::Ui, text: &str) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, 26.0), Sense::hover());
+    let color = if response.hovered() { THEME.ring() } else { THEME.dim };
+    ui.painter().circle_stroke(rect.center(), 6.5, Stroke::new(1.0_f32, color));
+    ui.painter().text(rect.center() + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, "?", label_font(10.0), color);
+    response.on_hover_cursor(CursorIcon::Help).on_hover_text(tip(ui, text));
+}
+
 fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
     let Some(dialog) = &mut state.save else { return };
     let mut close = false;
@@ -344,12 +356,31 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
         ctx,
         |ui| {
             design_clip(ui);
-            egui::Frame::window(ui.style()).show(ui, |ui| {
-            ui.label(egui::RichText::new("Save preset").strong());
-            ui.add_space(6.0);
+            egui::Frame::window(ui.style()).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+            ui.set_width(DIALOG_W);
+            // the window's type: what's typed, chosen and pressed at the
+            // menus' size, labels as in the ··· menu
+            {
+                let style = ui.style_mut();
+                style.text_styles.insert(egui::TextStyle::Body, value_font(13.5));
+                style.text_styles.insert(egui::TextStyle::Button, value_font(13.5));
+                style.spacing.icon_width = 16.0;
+                style.spacing.icon_spacing = 8.0;
+                style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
+                style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(4);
+            }
+            let (head, _) = ui.allocate_exact_size(Vec2::new(DIALOG_W, 14.0), Sense::hover());
+            title(ui, "Save preset", head.min);
+            ui.add_space(G);
             ui.horizontal(|ui| {
-                ui.label("Name");
-                let name = ui.text_edit_singleline(&mut dialog.name);
+                menu_label(ui, "Name", "What it's called in the preset list");
+                ui.add_space(G);
+                let name = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.name)
+                        .font(value_font(13.5))
+                        .margin(egui::Margin { left: 1, right: 8, top: 5, bottom: 5 })
+                        .desired_width(f32::INFINITY),
+                );
                 // the name takes the keys as the dialog opens (a frame after
                 // the click or key that opened it)
                 if dialog.opened != 0 && ctx.cumulative_pass_nr() > dialog.opened {
@@ -357,19 +388,32 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
                     name.request_focus();
                 }
             });
-            ui.add_space(4.0);
-            ui.label("Holds the controls of:");
-            for (g, on) in dialog.groups.iter_mut() {
-                ui.checkbox(on, g.label());
-            }
-            ui.label(egui::RichText::new("Loading it changes only these; the rest stay as they are.").color(THEME.dim));
+            ui.add_space(G);
+            let what = "Loading it changes only these controls; the rest stay as they are.";
+            ui.horizontal(|ui| {
+                menu_label(ui, "Holds the controls of", what);
+                help_icon(ui, what);
+            });
+            // the groups, three to a row
+            egui::Grid::new("save-groups").num_columns(3).min_col_width(DIALOG_W / 3.0 - G).spacing(Vec2::new(G, G + GT)).show(ui, |ui| {
+                for (k, (g, on)) in dialog.groups.iter_mut().enumerate() {
+                    ui.checkbox(on, g.label());
+                    if k % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
             let name = dialog.name.trim().to_string();
             let groups: Vec<Group> = dialog.groups.iter().filter(|(_, on)| *on).map(|(g, _)| *g).collect();
             if state.presets.iter().any(|p| !p.builtin && p.name.eq_ignore_ascii_case(&name)) {
+                ui.add_space(GT);
                 ui.label(egui::RichText::new(format!("Replaces your preset \"{name}\".")).color(THEME.accent));
             }
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!name.is_empty() && !groups.is_empty(), egui::Button::new("Save")).clicked() {
+            ui.add_space(2.0 * G);
+            // Cancel and Save at the right, as boxed as the header's Save
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let size = Vec2::new(72.0, H);
+                if ui.add_enabled(!name.is_empty() && !groups.is_empty(), egui::Button::new("Save").min_size(size)).clicked() {
                     if state.presets.iter().any(|p| p.builtin && p.name.eq_ignore_ascii_case(&name)) {
                         error = Some(format!("\"{name}\" is a built-in preset: pick another name."));
                     } else if let Some(dir) = &state.dir {
@@ -381,7 +425,8 @@ fn save_dialog(ctx: &egui::Context, params: &FigaroParams, state: &mut State) {
                         error = Some("No folder for presets: HOME is not set.".into());
                     }
                 }
-                if ui.button("Cancel").clicked() {
+                ui.add_space(GT - ui.spacing().item_spacing.x);
+                if ui.add(egui::Button::new("Cancel").min_size(size)).clicked() {
                     close = true;
                 }
             });
